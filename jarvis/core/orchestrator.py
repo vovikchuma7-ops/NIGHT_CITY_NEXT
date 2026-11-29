@@ -1292,6 +1292,10 @@ class Orchestrator:
             args_after_pre = await self.hooks.run_pre(tool.name, dict(tool_args))
             if not isinstance(args_after_pre, dict):
                 raise PermissionError("pre-hook returned invalid tool arguments")
+            # PRE hooks are trusted extensions, but their output must still
+            # satisfy the same handler contract as model-supplied arguments.
+            # Revalidate before preview, policy evaluation, and invocation.
+            args_after_pre = tool.validate_args(args_after_pre)
             if args_after_pre != tool_args:
                 post_preview = tool.preview(args_after_pre)
                 post_req = PermissionRequest(
@@ -1440,7 +1444,7 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
         "run_shell", "run_powershell", "run_python", "run_python_file",
         "run_node", "code_debug_loop", "pip_install", "npm_install",
     }:
-        match = re.search(r"(?im)^\\s*returncode\\s*:\\s*(-?\\d+)\\s*$", result)
+        match = re.search(r"(?im)^\s*returncode\s*:\s*(-?\d+)\s*$", result)
         if not match or int(match.group(1)) != 0:
             return "failure"
 
