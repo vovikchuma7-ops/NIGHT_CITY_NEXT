@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from jarvis.core.events import Event, EventKind
 from jarvis.core.hooks import HookRegistry
-from jarvis.core.orchestrator import _specialist_tool_outcome
+from jarvis.core.orchestrator import Orchestrator, ToolCall, _specialist_tool_outcome
 from jarvis.core.permissions import Decision, Permission
 from jarvis.plugins.base import Tool
 
@@ -27,9 +27,7 @@ class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
         hooks = HookRegistry()
         hooks.add_pre(lambda name, args: {**args, "unexpected": "must be rejected"})
 
-        orch = __import__("jarvis.core.orchestrator", fromlist=["Orchestrator"]).Orchestrator.__new__(
-            __import__("jarvis.core.orchestrator", fromlist=["Orchestrator"]).Orchestrator
-        )
+        orch = Orchestrator.__new__(Orchestrator)
         orch._active_agent = None
         orch._history = []
         orch.registry = SimpleNamespace(get=lambda name: tool)
@@ -40,9 +38,7 @@ class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
 
         events = [
             event async for event in orch._invoke_tool(
-                __import__("jarvis.core.orchestrator", fromlist=["ToolCall"]).ToolCall(
-                    "sample", {"value": "ok"}, ""
-                )
+                ToolCall("sample", {"value": "ok"}, "")
             )
         ]
 
