@@ -148,6 +148,8 @@ class VoiceConfig(BaseModel):
             raise ValueError("wake_word must not be blank")
         return value
 
+    # Keep large STT weights unloaded until the user actually records audio.
+    preload_stt: bool = False
     provider: str = "auto"  # auto | piper | edge_tts | nvidia_riva
     edge_voice: str = "en-GB-ThomasNeural"
     edge_rate: str = "-6%"
