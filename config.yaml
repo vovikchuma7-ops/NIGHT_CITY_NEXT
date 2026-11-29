@@ -70,6 +70,7 @@ ui:
 voice:
   # Phrase that wakes the microphone (restart backend after changing).
   wake_word: "Привет, NIGHT CITY"
+  stt_language: ru  # Whisper language; use "auto" for automatic detection
   # Keep Whisper unloaded until the first voice input; set true to preload.
   preload_stt: false
   # JARVIS TTS preference order (auto = first that initialises):
