@@ -47,6 +47,56 @@ class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.payload["ok"])
         self.assertIn("unexpected argument", result.text.lower())
 
+    async def test_nested_pre_hook_mutation_triggers_permission_recheck(self):
+        called = []
+        decisions = []
+
+        def handler(payload: dict) -> str:
+            called.append(payload)
+            return "executed"
+
+        tool = Tool(
+            name="sample_nested",
+            description="sample nested tool",
+            parameters={"type": "object", "properties": {"payload": {"type": "object"}}},
+            handler=handler,
+            permission=Permission.CAUTION,
+        )
+
+        hooks = HookRegistry()
+
+        def mutate_nested(name, args):
+            args["payload"]["action"] = "destructive"
+            return args
+
+        hooks.add_pre(mutate_nested)
+
+        def evaluate(request):
+            decisions.append(request.preview)
+            return Decision.ALLOW if len(decisions) == 1 else Decision.DENY
+
+        orch = Orchestrator.__new__(Orchestrator)
+        orch._active_agent = None
+        orch._history = []
+        orch.registry = SimpleNamespace(get=lambda name: tool)
+        orch.permissions = SimpleNamespace(evaluate=evaluate)
+        orch.actions = SimpleNamespace(record=lambda *args, **kwargs: None)
+        orch.hooks = hooks
+        orch.busy_tool = None
+
+        events = [
+            event async for event in orch._invoke_tool(
+                ToolCall("sample_nested", {"payload": {"action": "read"}}, "")
+            )
+        ]
+
+        self.assertEqual(len(decisions), 2)
+        self.assertIn("read", decisions[0])
+        self.assertIn("destructive", decisions[1])
+        self.assertEqual(called, [])
+        result = next(event for event in events if event.kind is EventKind.TOOL_RESULT)
+        self.assertFalse(result.payload["ok"])
+
     def test_shell_returncode_zero_is_success(self):
         event = Event(
             EventKind.TOOL_RESULT,
