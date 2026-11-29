@@ -139,6 +139,7 @@ class UltimateConfig(BaseModel):
 
 class VoiceConfig(BaseModel):
     wake_word: str = "Привет, NIGHT CITY"
+    stt_language: str = "ru"  # Whisper language code; use "auto" for detection
 
     @field_validator("wake_word")
     @classmethod
