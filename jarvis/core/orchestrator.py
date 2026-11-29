@@ -6,6 +6,7 @@ and the event stream consumed by the UI.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 import time
@@ -1289,7 +1290,7 @@ class Orchestrator:
             # PRE hooks are trusted extensions, but their output is not: if a
             # hook changes arguments, re-run policy evaluation on the exact
             # operation that will execute.
-            args_after_pre = await self.hooks.run_pre(tool.name, dict(tool_args))
+            args_after_pre = await self.hooks.run_pre(tool.name, copy.deepcopy(tool_args))
             if not isinstance(args_after_pre, dict):
                 raise PermissionError("pre-hook returned invalid tool arguments")
             # PRE hooks are trusted extensions, but their output must still
