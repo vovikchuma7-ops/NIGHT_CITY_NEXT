@@ -1,0 +1,60 @@
+import unittest
+
+from jarvis.agents.critic import CriticAgent
+from jarvis.core.brain import BrainReply
+from jarvis.core.orchestrator import Orchestrator
+
+
+class FakeBrain:
+    def __init__(self, reply=None, error=None):
+        self.reply = reply
+        self.error = error
+        self.last_messages = None
+        self.last_schemas = None
+
+    async def chat(self, messages, tool_schemas=None):
+        self.last_messages = messages
+        self.last_schemas = tool_schemas
+        if self.error:
+            raise self.error
+        return self.reply
+
+
+class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    def make_orchestrator(self, brain):
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.brain = brain
+        orch._critic_agent = CriticAgent()
+        return orch
+
+    async def test_critic_runs_without_tools_and_returns_review(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS\nNo unsupported claims."))
+        orch = self.make_orchestrator(brain)
+
+        review = await orch._critic_review("Проверь ответ", "Готово")
+
+        self.assertIn("VERDICT: PASS", review)
+        self.assertEqual(brain.last_schemas, [])
+        self.assertIn("USER REQUEST", brain.last_messages[-1]["content"])
+        self.assertIn("COMPLETED ANSWER", brain.last_messages[-1]["content"])
+
+    async def test_critic_failure_is_reported_without_losing_original_answer(self):
+        brain = FakeBrain(error=RuntimeError("offline"))
+        orch = self.make_orchestrator(brain)
+
+        review = await orch._critic_review("request", "original answer")
+
+        self.assertTrue(review.startswith("unavailable:"))
+
+    async def test_empty_answer_does_not_call_model(self):
+        brain = FakeBrain()
+        orch = self.make_orchestrator(brain)
+
+        review = await orch._critic_review("request", "  ")
+
+        self.assertTrue(review.startswith("unavailable:"))
+        self.assertIsNone(brain.last_messages)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,12 @@
+# NIGHT CITY core backend dependencies (lightweight local Ollama setup)
+fastapi>=0.110.0
+python-multipart>=0.0.9              # /stt route uses UploadFile=File(...); FastAPI imports fail without it
+uvicorn[standard]>=0.27.0
+websockets>=12.0
+httpx>=0.25.0
+trafilatura>=2.0.0                # in-app news reader content extraction
+pydantic>=2.5.0
+pyyaml>=6.0.1
+psutil>=5.9.0
+python-dotenv>=1.0.0
+rich>=13.7.0

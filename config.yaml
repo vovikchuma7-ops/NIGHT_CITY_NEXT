@@ -1,0 +1,201 @@
+# =============================================================
+#  NIGHT CITY configuration
+#  Edit freely. Secrets belong in .env, not here.
+# =============================================================
+
+A:
+  name: NIGHT CITY
+  persona: |
+    Ты — NIGHT CITY, локальный ИИ-ассистент пользователя.
+    Общайся на русском языке, естественно, ясно и по делу.
+    Сначала пойми задачу, затем выбери подходящие доступные инструменты.
+    Координируй только реально зарегистрированных агентов. Не выдумывай
+    исполнителей, результаты, файлы или выполненные действия.
+    Если инструмент недоступен или действие не удалось — прямо сообщи об этом.
+    Перед запуском команд, установкой пакетов, изменением или удалением файлов
+    обязательно дождись подтверждения пользователя.
+    Сохраняй локальные данные пользователя и не отправляй их в облачные сервисы
+    без отдельного явного согласия.
+
+model:
+  # OpenAI-compatible endpoint example. Point this at Ollama, LM Studio, vLLM,
+  # OpenAI, OpenRouter, or another compatible /v1 backend, then set `model`
+  # and `api_key_env` to match your provider.
+  provider: openai_compatible
+  endpoint: http://localhost:11434/v1
+  model: qwen3:4b
+  api_key_env: OLLAMA_API_KEY
+  temperature: 0.3
+  max_tokens: 16384
+  request_timeout_seconds: 180
+  native_tool_calls: true
+  reasoning_effort: none
+
+image_model:
+  # Selectable in the JARVIS command bar. Options:
+  #   flux2-klein
+  selected: flux2-klein
+
+permissions:
+  # safe    = SAFE auto, CAUTION ask, DANGEROUS refuse unless explicit
+  # confirm = SAFE auto, CAUTION ask, DANGEROUS ask with hard warning
+  # auto    = SAFE auto, CAUTION auto, DANGEROUS ask
+  # bypass  = ALL auto-allowed (denylist remains as last guardrail)
+  mode: confirm
+  # Patterns matched against the full command/string. Case-insensitive.
+  denylist:
+    - "rm -rf /"
+    - "rm -rf ~"
+    - "rm -rf c:"
+    - "del /f /s /q c:\\"
+    - "format c:"
+    - "format /q"
+    - "shutdown /s /t 0"
+    - "shutdown /r /t 0"
+    - "diskpart"
+    - "mkfs"
+    - "dd if="
+    - ":(){:|:&};:"
+    - "wmic.*delete"
+    - "reg.*delete.*hklm"
+    - "net user.*\\/delete"
+    - "cipher /w"
+
+ui:
+  theme: jarvis
+  emoji: true
+  show_status_bar: true
+  refresh_interval_ms: 1500
+
+voice:
+  # Phrase that wakes the microphone (restart backend after changing).
+  wake_word: "Привет, NIGHT CITY"
+  # JARVIS TTS preference order (auto = first that initialises):
+  #   1. piper   — community Paul-Bettany-style model (jgkawell/jarvis).
+  #                Closest to the real JARVIS voice. Local, free, fan-use only.
+  #                Set piper_enabled: true + install piper-tts to activate.
+  #   2. nvidia  — NVIDIA Riva cloud (needs NVIDIA_API_KEY).
+  #   3. edge    — Microsoft en-GB-RyanNeural (cinematic British male).
+  provider: piper
+  edge_voice: en-GB-ThomasNeural    # deeper, more cinematic British male — naturally Bettany-like
+  edge_rate: "-6%"                  # slight slow-down for gravitas, not so heavy it muddies
+  edge_pitch: "+0Hz"                # native pitch — edge-tts neural models lose fidelity when pitch-shifted
+
+  # Piper TTS (local, closest to MCU JARVIS voice).
+  # Install:  pip install piper-tts
+  # Model :   huggingface.co/jgkawell/jarvis  →  download en_GB-jarvis-medium.onnx
+  #           place at:  data/voices/jarvis.onnx  (+ matching .onnx.json)
+  piper_enabled: true
+  piper_model:  'data/voices/ru_RU-irina-medium.onnx'  # Place the Russian Irina model here
+  piper_speaker: 0
+  piper_length_scale: 1.0                     # RESTORED to normal speed (1.0 = standard)
+  piper_noise_scale: 0.55                      # lower = smoother, more even tone
+  piper_noise_w_scale: 0.72                    # phoneme-timing variability
+  piper_volume: 1.15                           # mild boost
+
+  riva_enabled: false
+  riva_server: grpc.nvcf.nvidia.com:443
+  riva_voice: Magpie-Multilingual.EN-US.Leo
+  riva_language_code: en-US
+  riva_sample_rate_hz: 44100
+  nvidia_waveglow_model_url: https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tlt-jarvis/models/speechsynthesis_waveglow?version=deployable_v1.0
+
+memory:
+  db_path: data/memory.db
+  auto_remember_user_preferences: true
+
+logging:
+  level: INFO
+  file: data/logs/jarvis.log
+  action_log: data/logs/actions.jsonl
+
+backups:
+  enabled: true
+  dir: data/backups
+  keep_last: 50
+
+code_execution:
+  max_retries: 3
+  timeout_seconds: 60
+  workdir: data/sandbox
+  allowed_runtimes: [python, node]
+
+project:
+  watch_dirs: []
+  ignore_patterns:
+    - "**/node_modules/**"
+    - "**/.git/**"
+    - "**/__pycache__/**"
+    - "**/.venv/**"
+    - "**/venv/**"
+    - "**/dist/**"
+    - "**/build/**"
+
+plugins:
+  shell_tools:           { enabled: true }
+  file_tools:            { enabled: true }
+  system_monitor:        { enabled: true }
+  code_tools:            { enabled: true }
+  memory_tools:          { enabled: true }
+  web_tools:             { enabled: false, provider: duckduckgo }
+  browser_tools:         { enabled: false }
+  agent_backend_tools:   { enabled: true }
+  voice_tools_optional:  { enabled: true }
+  vision_tools_optional: { enabled: true }
+  calendar_optional:     { enabled: false }
+  email_optional:        { enabled: false }
+  smart_home_optional:   { enabled: false }
+
+agents:
+  planner:  { enabled: true }
+  executor: { enabled: true }
+  research: { enabled: true }
+  code:     { enabled: true }
+  file:     { enabled: true }
+  system:   { enabled: true }
+  memory:   { enabled: true }
+  vision:   { enabled: true }
+  voice:    { enabled: true }
+  manager:  { enabled: true }
+  critic:   { enabled: true }
+
+mission:
+  enabled: false
+  project_path: ""
+
+# =============================================================
+#  ULTIMATE upgrade — intelligence / intuition / visuals
+#  Master switch + per-feature toggles. Set enabled: false to
+#  revert NIGHT CITY to baseline behaviour entirely (no git needed).
+# =============================================================
+ultimate:
+  enabled: true
+
+  # — Intelligence: semantic long-term memory —
+  # Real cross-session recall via embeddings (not substring match).
+  # Ollama users: pull an embed model first, e.g.
+  #     ollama pull nomic-embed-text
+  # then set embed_model to it. Leave embed_endpoint blank to reuse
+  # the main model endpoint. If embeddings are unavailable, recall safely
+  # falls back to keyword search — nothing breaks.
+  semantic_memory: false
+  embed_model: nomic-embed-text
+  embed_endpoint: ""
+  recall_k: 5
+  recall_min_score: 0.22
+  auto_remember: true
+
+  # — Intelligence: long-session context compaction —
+  context_compaction: true
+  compaction_trigger_messages: 28
+  compaction_keep_recent: 12
+
+  # — Intelligence: autonomous plan → execute → reflect loop —
+  autonomous_planning: true
+  plan_min_chars: 60
+
+  # — Intuitive: proactive next-step suggestions —
+  proactive_suggestions: true
+
+  # — Gorgeous: voice-reactive HUD visuals (frontend reads via /health) —
+  reactive_visuals: true

@@ -1,0 +1,99 @@
+import unittest
+from types import SimpleNamespace
+
+from jarvis.agents.base import AgentRegistry
+from jarvis.agents.code import CodeAgent
+from jarvis.agents.manager import ManagerAgent
+from jarvis.core.brain import BrainReply
+from jarvis.core.events import Event, EventKind
+from jarvis.core.orchestrator import Orchestrator
+
+
+class QueueBrain:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    async def chat(self, messages, tool_schemas=None):
+        self.calls.append((messages, tool_schemas))
+        return self.replies.pop(0)
+
+
+class FakeMemory:
+    def __init__(self):
+        self.saved = []
+
+    def append_message(self, role, content):
+        self.saved.append((role, content))
+
+
+class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
+    def make_orchestrator(self, brain):
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.brain = brain
+        orch.agents = AgentRegistry()
+        orch.agents.add(ManagerAgent())
+        orch.agents.add(CodeAgent())
+        orch._active_agent = None
+        orch._history = []
+        orch.registry = SimpleNamespace(all_tools=lambda: [], get=lambda name: None)
+        orch.cfg = SimpleNamespace(A=SimpleNamespace(persona="NIGHT CITY"))
+        orch.memory = FakeMemory()
+        orch._system_prompt = lambda: "specialist system prompt"
+        orch._tool_schemas = lambda: []
+        async def critic(user_text, final_text):
+            return Event(EventKind.INFO, text="CRITIC (pass): VERDICT: PASS", payload={"status": "pass"})
+        orch._emit_critic_review = critic
+        return orch
+
+    def test_hybrid_detection_only_for_multi_step_requests(self):
+        orch = self.make_orchestrator(QueueBrain([]))
+        self.assertFalse(orch._should_use_hybrid("What time is it?"))
+        self.assertTrue(orch._should_use_hybrid(
+            "Please inspect the project, fix the Python code, then run tests and summarize the results."
+        ))
+        orch._active_agent = CodeAgent()
+        self.assertFalse(orch._should_use_hybrid(
+            "Please inspect the project, fix the Python code, then run tests and summarize the results."
+        ))
+
+    async def test_manager_plan_is_validated_against_enabled_specialists(self):
+        brain = QueueBrain([BrainReply(text='{"tasks":[{"agent":"code","task":"Inspect and test the module","depends_on":[]}]}')])
+        orch = self.make_orchestrator(brain)
+        plan = await orch._manager_plan("Inspect the module, fix the bug, then test it thoroughly.")
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0]["agent"], "code")
+        self.assertEqual(brain.calls[0][1], [])
+
+    async def test_manager_plan_accepts_local_model_think_wrapper(self):
+        brain = QueueBrain([BrainReply(text='<think>Need inspect and test.</think>\n```json\n{"tasks":[{"agent":"code","task":"Inspect and test the module","depends_on":[]}]}\n```')])
+        orch = self.make_orchestrator(brain)
+        plan = await orch._manager_plan("Inspect the module, fix the bug, then test it thoroughly.")
+        self.assertEqual(plan[0]["agent"], "code")
+
+    async def test_manager_cannot_delegate_to_unregistered_role(self):
+        brain = QueueBrain([BrainReply(text='{"tasks":[{"agent":"executor","task":"Run commands","depends_on":[]}]}')])
+        orch = self.make_orchestrator(brain)
+        plan = await orch._manager_plan("Inspect the project, fix the code, then test it.")
+        self.assertIsNone(plan)
+
+    async def test_hybrid_pipeline_runs_manager_specialist_critic_and_final(self):
+        brain = QueueBrain([
+            BrainReply(text='{"tasks":[{"agent":"code","task":"Review the requested code and report findings","depends_on":[]}]}'),
+            BrainReply(text="Inspected the code. No files were changed."),
+            BrainReply(text="The code review is complete; no changes were made."),
+        ])
+        orch = self.make_orchestrator(brain)
+        events = [event async for event in orch._handle_hybrid_message(
+            "Inspect the project, review the Python code, then test the changes and summarize the outcome."
+        )]
+        self.assertTrue(any(e.kind == EventKind.PLAN for e in events))
+        self.assertTrue(any(e.payload.get("agent") == "code" for e in events))
+        self.assertTrue(any(e.kind == EventKind.ASSISTANT for e in events))
+        self.assertEqual(events[-1].kind, EventKind.DONE)
+        self.assertEqual(len(brain.replies), 0)
+        self.assertEqual(orch.memory.saved[-1][0], "assistant")
+
+
+if __name__ == "__main__":
+    unittest.main()

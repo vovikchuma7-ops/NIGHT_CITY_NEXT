@@ -1,0 +1,28 @@
+# Optional voice, vision, browser, and hardware integrations.
+# Install only the features you intend to use.
+edge-tts>=6.1.12                  # online Microsoft neural TTS fallback (en-GB Ryan / Thomas)
+piper-tts>=1.4.2                  # local Russian Piper voice (Irina ONNX model supplied separately)
+faster-whisper>=1.0.0             # server-side STT
+nvidia-riva-client>=2.25.0        # optional NVIDIA Riva cloud TTS
+SpeechRecognition>=3.10.0         # optional voice_tools listen/microphone_status
+pyttsx3>=2.90                     # optional voice_tools local speak fallback
+opencv-python>=4.9.0              # webcam capture + frame ops
+mss>=9.0.1                        # screenshot capture
+pytesseract>=0.3.10               # OCR (needs tesseract.exe; winget install UB-Mannheim.TesseractOCR)
+Pillow>=10.0.0                    # image IO
+playwright>=1.40.0
+nvidia-ml-py>=12.0.0              # preferred; falls back to nvidia-smi if missing
+torch>=2.4.0
+diffusers>=0.38.0
+transformers>=4.44.0
+accelerate>=0.34.0
+sentencepiece>=0.2.0
+safetensors>=0.4.4
+huggingface-hub>=0.24.0
+gguf>=0.10.0
+einops>=0.8.0
+omegaconf>=2.3.0
+pymeshlab>=2025.7
+mmgp==3.2.7
+rembg>=2.0.67
+onnxruntime>=1.18.0
