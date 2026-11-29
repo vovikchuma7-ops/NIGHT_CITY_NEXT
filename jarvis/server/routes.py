@@ -182,9 +182,10 @@ NVIDIA_WAVEGLOW_URL = (
 
 
 @router.post("/stt")
-async def speech_to_text(audio: UploadFile = File(...)):
+async def speech_to_text(request: Request, audio: UploadFile = File(...)):
     """Receive audio from browser MediaRecorder, transcribe with Whisper."""
     import asyncio
+    cfg = request.app.state.cfg
     data = await audio.read()
     if not data:
         return JSONResponse({"text": "", "error": "empty audio"}, status_code=400)
@@ -206,7 +207,7 @@ async def speech_to_text(audio: UploadFile = File(...)):
     #   * initial_prompt biases the LM away from the YouTube-style outro
     #     phrases and toward technical assistant vocabulary.
     _WHISPER_KW: dict = dict(
-        language="en",
+        language=(cfg.voice.stt_language if cfg.voice.stt_language != "auto" else None),
         beam_size=1,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 400, "threshold": 0.45},
@@ -216,8 +217,9 @@ async def speech_to_text(audio: UploadFile = File(...)):
         compression_ratio_threshold=2.4,
         temperature=0.0,
         initial_prompt=(
-            "JARVIS command. Search, generate image, open page, run code, "
-            "show news, list videos, open the file."
+            "Голосовая команда локальному помощнику NIGHT CITY. "
+            "Говорите по-русски; названия программ, файлов и команд могут быть на английском. "
+            "Не добавляйте слова, которых нет в записи."
         ),
     )
 
