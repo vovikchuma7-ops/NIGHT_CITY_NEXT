@@ -201,8 +201,9 @@ def register(registry):
         @tool(
             name="webcam_see",
             description=(
-                "★ ONE-SHOT VISION ON THE WEBCAM — captures a frame AND analyzes "
-                "it with the multimodal model in a single tool call. Use this for "
+                "★ ONE-SHOT VISION ON THE WEBCAM — requires explicit user confirmation, "
+                "then captures a frame AND analyzes it with the multimodal model. "
+                "Use this for "
                 "ANY 'look at what I'm holding / what am I showing / can you see "
                 "this / describe what you see' request. Pushes the frame to the "
                 "Media Bay and returns the visual analysis. "
