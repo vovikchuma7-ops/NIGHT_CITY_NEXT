@@ -6,7 +6,7 @@ from jarvis.agents.code import CodeAgent
 from jarvis.agents.manager import ManagerAgent
 from jarvis.core.brain import BrainReply
 from jarvis.core.events import Event, EventKind
-from jarvis.core.orchestrator import Orchestrator
+from jarvis.core.orchestrator import Orchestrator, _specialist_tool_outcome
 
 
 class QueueBrain:
@@ -93,6 +93,28 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1].kind, EventKind.DONE)
         self.assertEqual(len(brain.replies), 0)
         self.assertEqual(orch.memory.saved[-1][0], "assistant")
+
+
+
+def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
+    failures = [
+        ("web_search", "web search failed (duckduckgo): connection refused"),
+        ("web_search", "web search (duckduckgo): no results for 'python docs'"),
+        ("image_search", "image search: no results for 'x'"),
+        ("video_search", "video search failed: timeout"),
+        ("web_fetch", "[web_fetch: HTTP 403 for https://example.test — site blocked the fetch]"),
+        ("listen", "no microphone available: device not found"),
+    ]
+    for tool_name, result in failures:
+        event = Event(EventKind.TOOL_RESULT, text=result, payload={"ok": True})
+        assert _specialist_tool_outcome(tool_name, event) == "failure"
+
+    successful = Event(
+        EventKind.TOOL_RESULT,
+        text="Found 3 results for 'Python 3.11 documentation'.",
+        payload={"ok": True},
+    )
+    assert _specialist_tool_outcome("web_search", successful) == "success"
 
 
 if __name__ == "__main__":
