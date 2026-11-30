@@ -52,11 +52,11 @@ echo.
 echo [web] checking for Node.js...
 where node >nul 2>&1
 if errorlevel 1 (
-  echo [warn] Node.js not found on PATH.
-  echo        Install Node 18+ from https://nodejs.org then re-run setup.bat
-  echo        to build the cinematic web frontend.
-  echo        ^(Backend will still run; it serves a placeholder until frontend is built.^)
-  goto :done
+  echo [ERROR] Node.js 18+ was not found on PATH.
+  echo         Install Node.js LTS from https://nodejs.org, reopen PowerShell,
+  echo         and run setup.bat again. The full NIGHT CITY interface requires Node.js.
+  pause
+  exit /b 1
 )
 
 pushd web
