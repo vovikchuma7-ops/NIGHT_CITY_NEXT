@@ -8,7 +8,9 @@ from jarvis.agents.manager import ManagerAgent
 from jarvis.agents.research import ResearchAgent
 from jarvis.core.brain import BrainReply
 from jarvis.core.events import Event, EventKind
-from jarvis.core.orchestrator import (\n    Orchestrator, _first_search_result_url, _research_task_requires_page_fetch, _specialist_tool_outcome,\n)
+from jarvis.core.orchestrator import (
+    Orchestrator, _first_search_result_url, _research_task_requires_page_fetch, _specialist_tool_outcome,
+)
 
 
 class QueueBrain:
@@ -186,8 +188,8 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
 
 def test_search_result_url_extraction_uses_only_returned_urls():
     summary = (
-        "Found 2 results:\\n"
-        "1. Official Ollama docs — https://ollama.com/docs\\n"
+        "Found 2 results: "
+        "1. Official Ollama docs — https://ollama.com/docs "
         "2. Unrelated result — https://example.test/page"
     )
     assert _first_search_result_url(summary) == "https://ollama.com/docs"
