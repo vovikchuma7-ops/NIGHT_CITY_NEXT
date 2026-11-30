@@ -17,11 +17,17 @@ log = logging.getLogger("jarvis.plugins.voice")
 
 
 def register(registry):
-    # Try to detect hardware/deps. Tools still register; they report unavailability.
+    # Check imports without loading Whisper weights. The model stays lazy until listen().
+    import importlib.util
     try:
         import speech_recognition as sr  # noqa: F401
-        _stt_ok = True
+        _stt_missing = [
+            name for name in ("pyaudio", "faster_whisper")
+            if importlib.util.find_spec(name) is None
+        ]
+        _stt_ok = not _stt_missing
     except ImportError:
+        _stt_missing = ["SpeechRecognition"]
         _stt_ok = False
 
     try:
@@ -62,7 +68,7 @@ def register(registry):
     )
     def listen(timeout: int = 5) -> str:
         if not _stt_ok:
-            return "SpeechRecognition not installed (pip install SpeechRecognition)"
+            return "Local microphone STT dependencies missing: " + ", ".join(_stt_missing) + ". Run install-optional.bat."
         import speech_recognition as sr
         r = sr.Recognizer()
         try:
@@ -127,7 +133,7 @@ def register(registry):
     )
     def microphone_status() -> str:
         if not _stt_ok:
-            return "SpeechRecognition not installed"
+            return "Local microphone STT dependencies missing: " + ", ".join(_stt_missing) + ". Run install-optional.bat."
         import speech_recognition as sr
         try:
             mics = sr.Microphone.list_microphone_names()
