@@ -424,12 +424,35 @@ class Orchestrator:
         """Review answer and execution evidence; CRITIC is strictly tool-free."""
         if not final_text.strip():
             return "unavailable: empty answer"
-        context = audit_context or {}
+        # Include authoritative backend configuration separately from the tool
+        # audit. An empty tool audit is normal for ordinary conversational turns;
+        # it is not evidence that the configured model endpoint is unavailable.
+        context = dict(audit_context or {})
+        context["runtime_configuration"] = {
+            "provider": self.cfg.model.provider,
+            "model": self.cfg.model.model,
+            "endpoint": self.cfg.model.endpoint,
+            "registered_tools": len(self.registry.all_tools()),
+            "registered_agents": self.agents.names() if self.agents is not None else [],
+            "evidence_scope": (
+                "Backend configuration and registrations only; this does not by itself "
+                "prove external endpoint reachability or a live inference health check."
+            ),
+        }
         messages = [
             {"role": "system", "content": self._critic_agent.system_prompt + "\n\n"
              "You are an independent reviewer, not an executor. You have no tools. "
              "Review the answer against the request and supplied execution evidence. "
              "Never infer tool execution from an agent's prose. "
+             "CRITICAL AUDIT RULES: An empty execution audit means no tool was invoked; "
+             "it does NOT mean the model/server is unavailable or that the answer is false. "
+             "Ordinary greetings, identity questions, and simple informational chat do not "
+             "require tool execution. Do not penalize the assistant for not calling a tool "
+             "unless the user explicitly requested an action or verification that requires it. "
+             "Use runtime_configuration only as evidence of configured provider/model/endpoint "
+             "and registered capabilities, never as proof of live network reachability. "
+             "Only raise a finding when there is a concrete contradiction, unsupported claim "
+             "beyond the supplied evidence scope, or unmet user requirement. "
              "Return first line exactly VERDICT: PASS or VERDICT: NEEDS_WORK, "
              "then at most three concise evidence-based findings."},
             {"role": "user", "content": (
