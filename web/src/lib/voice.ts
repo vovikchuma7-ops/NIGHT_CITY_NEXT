@@ -498,11 +498,11 @@ const CANCEL_RE = /(?:^|[^\p{L}\p{N}_])(?:cancel|nevermind|never\s*mind|shut\s*u
 const CANCEL_PROBE_MS = 1600;          // how long to listen for the stop word
 
 // Whisper hallucinations to suppress (mirror of server filter).
-const HALLUCINATION_RE = /^\s*(?:thanks?[\s,.!?]*(?:for\s+watching|for\s+listening)?[\s,.!?]*(?:everyone|guys|all)?[\s,.!?]*|thank\s+you[\s,.!?]*(?:for\s+watching|for\s+listening|so\s+much)?[\s,.!?]*|(?:please\s+)?(?:like\s*(?:and\s+)?)?subscribe[\s,.!?]*(?:to\s+my\s+channel)?[\s,.!?]*|bye(?:\s*bye)?[\s,.!?]*|goodbye[\s,.!?]*|(?:see|catch)\s+you\s+(?:later|next\s+time)[\s,.!?]*|you[\s,.!?]*|[.!?,…\s♪♫]+)\s*$/i;
+const HALLUCINATION_RE = /^\s*(?:thanks?[\s,.!?]*(?:for\s+watching|for\s+listening)?[\s,.!?]*(?:everyone|guys|all)?[\s,.!?]*|thank\s+you[\s,.!?]*(?:for\s+watching|for\s+listening|so\s+much)?[\s,.!?]*|(?:please\s+)?(?:like\s*(?:and\s+)?)?subscribe[\s,.!?]*(?:to\s+my\s+channel)?[\s,.!?]*|bye(?:\s*bye)?[\s,.!?]*|goodbye[\s,.!?]*|(?:see|catch)\s+you\s+(?:later|next\s+time)[\s,.!?]*|спасибо\s+за\s+(?:просмотр|прослушивание)[\s,.!?]*|(?:пожалуйста\s+)?подписывайтесь\s+на\s+канал[\s,.!?]*|you[\s,.!?]*|[.!?,…\s♪♫]+)\s*$/iu;
 // Non-lexical interjections / vocal noise (throat-clears, "oh", "uh", "hmm").
 // In the armed follow-up window these would otherwise auto-submit as a chat
 // and cancel any in-flight task. Drop them — they carry no command.
-const FILLER_RE = /^\s*(?:oh+|uh+|um+|hmm+|hm|ah+|aha|eh+|mm+|er+|huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my|yeah|yep|nope|hu|угу|ага|хм+|эм+|мм+|м-м|мгм)[\s,.!?…]*$/iu;
+const FILLER_RE = /^\s*(?:uh+|um+|hmm+|hm|er+|эм+|хм+|мм+|м-м)[\s,.!?…]*$/iu;
 const FOLLOWUP_WAKE_MS  = 10_000;
 const FOLLOWUP_REPLY_MS = 20_000;
 // VAD often chops one spoken sentence into 2+ STT clips on short pauses.
