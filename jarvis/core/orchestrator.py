@@ -629,6 +629,84 @@ class Orchestrator:
             text, flags=re.IGNORECASE)
         return len(cues) >= 1 or len(set(v.casefold() for v in verbs)) >= 3
 
+    def _self_capability_reply(self, user_text: str) -> str | None:
+        """Answer direct identity/capability questions from live runtime data."""
+        text = (user_text or "").strip()
+        asks_identity = bool(re.search(
+            r"\\b(?:какая\\s+(?:языковая\\s+)?модель|назови\\s+(?:свою\\s+)?модель|"
+            r"что\\s+за\\s+модель|кто\\s+ты|представься|what\\s+model|which\\s+model|who\\s+are\\s+you)\\b",
+            text, re.IGNORECASE,
+        ))
+        asks_capabilities = bool(re.search(
+            r"что\\s+ты\\s+умеешь|что\\s+можешь|какие\\s+(?:у\\s+тебя\\s+)?возможност|"
+            r"чем\\s+можешь\\s+помочь|список\\s+возможностей|what\\s+can\\s+you\\s+do|"
+            r"your\\s+capabilities",
+            text, re.IGNORECASE,
+        ))
+        if not (asks_identity or asks_capabilities):
+            return None
+
+        cfg = getattr(self, "cfg", None)
+        model_cfg = getattr(cfg, "model", None)
+        model_name = str(getattr(model_cfg, "model", "") or "").strip()
+        provider = str(getattr(model_cfg, "provider", "") or "").strip()
+        lines = ["Я — **NIGHT CITY**, локальный ИИ-комплекс."]
+        if asks_identity:
+            if model_name:
+                lines.append(
+                    f"Для основного диалога в конфигурации выбрана модель **{model_name}**"
+                    + (f" (адаптер: {provider})." if provider else ".")
+                )
+            else:
+                lines.append("Имя модели не удалось получить из текущей конфигурации.")
+            lines.append(
+                "Это имя настроенной модели; фактическое выполнение конкретного запроса "
+                "и доступность сервисов проверяются отдельно."
+            )
+
+        try:
+            tools = list(self.registry.all_tools())
+            tool_names = {str(tool.name) for tool in tools}
+        except Exception:  # noqa: BLE001
+            log.exception("could not read live tool registry for capability reply")
+            tool_names = set()
+        groups = [
+            ("Файлы", {"list_dir", "read_file", "write_file", "append_file", "search_files", "mkdir", "copy", "move", "delete", "stat"}),
+            ("Код и разработка", {"run_python", "run_python_file", "run_node", "code_debug_loop", "pip_install", "npm_install", "scan_project"}),
+            ("Windows и система", {"run_shell", "run_powershell", "system_status", "list_processes", "network_info", "battery", "gpu_info", "disk_usage", "kill_process"}),
+            ("Память", {"remember", "add_note", "search_memory", "forget_memory"}),
+            ("Интернет и поиск", {"web_search", "web_fetch", "image_search", "video_search", "open_inline"}),
+            ("Изображения и медиа", {"image_generate", "image_to_3d", "text_to_3d", "media_show"}),
+            ("Камера и зрение", {"webcam_show", "webcam_snapshot", "screen_capture", "ocr_image"}),
+            ("Голос", {"speak", "listen", "microphone_status", "transcribe_audio"}),
+            ("Браузер", {"browser_open", "browser_search", "browser_current", "browser_page_text", "browser_click_text", "browser_type", "browser_press", "browser_screenshot", "browser_close"}),
+        ]
+        if asks_capabilities:
+            lines.append("По текущему реестру подключены инструменты:")
+            found = False
+            for label, candidates in groups:
+                active = sorted(tool_names & candidates)
+                if active:
+                    found = True
+                    lines.append(f"- **{label}**: {', '.join(active)}.")
+            if not found:
+                lines.append(f"- Зарегистрировано инструментов: {len(tool_names)}; их назначение сейчас не удалось классифицировать.")
+            agents_registry = getattr(self, "agents", None)
+            try:
+                agents = agents_registry.list() if agents_registry is not None else []
+            except Exception:  # noqa: BLE001
+                log.exception("could not read live agent registry for capability reply")
+                agents = []
+            if agents:
+                names = ", ".join(str(agent.name) for agent in agents)
+                lines.append(f"Зарегистрировано ролей-агентов: **{len(agents)}** ({names}). Это роли одного оркестратора, а не отдельные модели.")
+            lines.append(
+                "Реальные действия зависят от включённых плагинов, доступных зависимостей "
+                "и прав безопасности. Для опасных операций система запросит подтверждение; "
+                "я не считаю инструмент доступным только потому, что он упомянут в документации."
+            )
+        return "\\n".join(lines)
+
     def _agent_roster_reply(self, user_text: str) -> str | None:
         """Answer explicit agent-roster questions from the live registry, not model recall."""
         text = (user_text or "").strip()
@@ -1036,6 +1114,26 @@ class Orchestrator:
             self._history.append({"role": "assistant", "content": answer})
             self.memory.append_message("assistant", answer)
             yield Event(EventKind.ASSISTANT, text=answer)
+            yield Event(EventKind.DONE)
+            return
+
+        # Direct identity/capability questions are answered from the live
+        # configuration and registries; a small local model must not improvise.
+        self_description = self._self_capability_reply(user_text)
+        if self_description:
+            yield await self._emit_critic_review(
+                user_text,
+                self_description,
+                {
+                    "response_source": "live runtime configuration and registries",
+                    "configured_model": str(getattr(getattr(self.cfg, "model", None), "model", "") or ""),
+                    "registered_tools": len(self.registry.all_tools()),
+                    "registered_agents": len(self.agents.list()) if self.agents is not None else 0,
+                },
+            )
+            self._history.append({"role": "assistant", "content": self_description})
+            self.memory.append_message("assistant", self_description)
+            yield Event(EventKind.ASSISTANT, text=self_description)
             yield Event(EventKind.DONE)
             return
 
