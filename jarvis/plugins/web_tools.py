@@ -59,28 +59,43 @@ def register(registry):
         preview=lambda a: f"web search: {a.get('query','')}",
     )
     async def web_search(query: str, max_results: int = 6) -> str:
+        # Pin documentation queries about Ollama to its official documentation
+        # domain. This prevents unrelated lexical matches (dictionary/video/etc.)
+        # from being presented as authoritative documentation.
+        effective_query = query
+        ollama_docs_query = bool(
+            re.search(r"ollama", query, re.IGNORECASE)
+            and re.search(r"docs?|documentation|документац|руководств", query, re.IGNORECASE)
+        )
+        if ollama_docs_query and not re.search(r"site:ollama\.com", query, re.IGNORECASE):
+            effective_query = f"site:ollama.com/docs {query}"
         # Route news-y queries into a dedicated news kind so the UI can
         # surface them in their own NEWS panel separate from generic web
         # results. Falls back to plain web search if Google News empty.
-        is_news = _is_news_query(query)
+        is_news = _is_news_query(effective_query)
         try:
             items: list[dict] = []
             if is_news:
-                items = await _google_news(query, max_results)
+                items = await _google_news(effective_query, max_results)
             if not items:
-                items = await _do_search(provider, query, max_results)
+                items = await _do_search(provider, effective_query, max_results)
                 if not items and provider == "duckduckgo":
                     # DDG HTML is frequently throttled or returns an empty page
                     # to automated clients. Try an independent public HTML index
                     # before reporting that no results exist.
-                    items = await _bing_text(query, max_results)
+                    items = await _bing_text(effective_query, max_results)
                 is_news = False  # fell back to web — render as search
+            if ollama_docs_query:
+                items = [
+                    item for item in items
+                    if _is_host_or_subdomain(item.get("url", ""), "ollama.com")
+                ]
         except Exception as e:  # noqa: BLE001
             return f"web search failed ({provider}): {e}"
         if not items:
-            return f"web search ({provider}): no results for '{query}'"
+            return f"web search ({provider}): no verified official Ollama documentation results for '{effective_query}'"
         # Plain text fallback (for the model's tool-loop)
-        text_lines = [f"Found {len(items)} results for '{query}':"]
+        text_lines = [f"Found {len(items)} results for '{effective_query}':"]
         for i, r in enumerate(items, 1):
             text_lines.append(f"{i}. {r.get('title','(no title)')} — {r.get('url','')}")
             if r.get("snippet"):
@@ -243,13 +258,14 @@ def register(registry):
                 # the schema. Accept and ignore them so they cannot block fetch.
                 "title": {"type": "string"},
                 "description": {"type": "string"},
+                "snippet": {"type": "string"},
             },
             "required": ["url"],
         },
         preview=lambda a: f"GET {a.get('url','')}",
     )
     async def web_fetch(
-        url: str, max_chars: int = 8000, title: str = "", description: str = ""
+        url: str, max_chars: int = 8000, title: str = "", description: str = "", snippet: str = ""
     ) -> str:
         # Use a realistic browser UA + standard accept headers. Many sites
         # (Cloudflare, Akamai, etc.) 403 anything that smells like a bot.
@@ -389,6 +405,15 @@ def _host(url: str) -> str:
         return url
 
 
+def _is_host_or_subdomain(url: str, domain: str) -> bool:
+    """Return true only for the requested host or one of its subdomains."""
+    try:
+        host = (urlparse(url).hostname or "").lower().rstrip(".")
+        return host == domain or host.endswith("." + domain)
+    except Exception:
+        return False
+
+
 def _favicon(url: str) -> str:
     h = _host(url)
     if not h:
@@ -435,13 +460,13 @@ async def _bing_text(query: str, n: int) -> list[dict]:
         match = re.search(r'<h2>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.DOTALL | re.IGNORECASE)
         if not match:
             continue
-        url = html.unescape(match.group(1)).strip()
+        url = _unwrap_bing_redirect(html.unescape(match.group(1)).strip())
         title = _strip(match.group(2))
         snippet_match = re.search(r'<p[^>]*>(.*?)</p>', block, re.DOTALL | re.IGNORECASE)
         snippet = _strip(snippet_match.group(1)) if snippet_match else ""
         if not url.startswith(("http://", "https://")) or not title:
             continue
-        out.append({"url": url, "title": title, "snippet": snippet, "thumbnail": _favicon(url)})
+        out.append({"url": url, "title": title, "snippet": snippet, "thumbnail": _favicon(url), "source": _host(url)})
         if len(out) >= n:
             break
     return out
