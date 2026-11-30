@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
+$env:PYTHONDONTWRITEBYTECODE = "1"
 
 Write-Host ""
 Write-Host "============================================================"
@@ -81,7 +82,6 @@ Show-Result "PyAudio microphone backend" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCO
 Show-Result "Built frontend" (Test-Path (Join-Path $Root "web\dist\index.html")) "web\dist\index.html"
 
 # Run backend tests if pytest is installed; suppress bytecode and pytest cache output.
-$env:PYTHONDONTWRITEBYTECODE = "1"
 & $Python -m pytest --version *> $null
 if ($LASTEXITCODE -eq 0) {
     Write-Host ""
