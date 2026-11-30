@@ -19,8 +19,19 @@ if not exist ".git" (
 set "GIT=%LOCALAPPDATA%\GitHubDesktop\app-3.7.1\resources\app\git\cmd\git.exe"
 if not exist "%GIT%" set "GIT=git"
 
-echo [1/4] Updating repair branch...
-"%GIT%" pull --ff-only origin repair/chat-critic-feedback-2026-11
+echo [1/4] Detecting and updating the current repair branch...
+for /f "delims=" %%B in ('"%GIT%" branch --show-current') do set "CURRENT_BRANCH=%%B"
+if not defined CURRENT_BRANCH (
+  echo [ERROR] Could not detect the current Git branch.
+  goto failed
+)
+if /i not "%CURRENT_BRANCH:~0,7%"=="repair/" (
+  echo [ERROR] Current branch is "%CURRENT_BRANCH%".
+  echo This updater only runs on repair/* branches; main will not be changed.
+  goto failed
+)
+echo Current branch: %CURRENT_BRANCH%
+"%GIT%" pull --ff-only origin "%CURRENT_BRANCH%"
 if errorlevel 1 goto failed
 
 echo.
