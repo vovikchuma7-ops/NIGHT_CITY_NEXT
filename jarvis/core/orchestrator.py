@@ -614,24 +614,50 @@ class Orchestrator:
         self, user_text: str, final_text: str, audit_context: dict[str, Any] | None = None
     ) -> Event:
         review = await self._critic_review(user_text, final_text, audit_context)
-        # Some local models prepend headings before the required verdict. Parse
-        # the verdict anywhere near the start instead of downgrading every such
-        # review to "unclear".
         verdict_match = re.search(
-            r"VERDICT\s*:\s*(NEEDS_WORK|PASS)\b", review[:600], re.IGNORECASE
+            r"VERDICT\s*:\s*(NEEDS_WORK|PASS)\b", review[:800], re.IGNORECASE
         )
         if review.lower().startswith("unavailable:"):
             status = "unavailable"
         elif verdict_match:
             status = "needs_work" if verdict_match.group(1).upper() == "NEEDS_WORK" else "pass"
-        elif re.search(r"\b(defect|unsupported claim|missing requirement|omission|needs work)\b", review, re.I):
-            status = "needs_work"
         else:
-            status = "unclear"
+            # Small local models often ignore the requested VERDICT format and
+            # return a prose audit. Accept a clearly affirmative review only
+            # when it contains no actionable negative finding.
+            sentences = re.split(r"(?<=[.!?])\s+|\n+", review)
+            negative_finding = re.compile(
+                r"\b(?:incorrect|inaccurate|unsupported|missing|omitted|"
+                r"fails?\s+to|failed\s+to|does\s+not|did\s+not|"
+                r"defect|error|needs?\s+work|should\s+have|not\s+provided)\b",
+                re.IGNORECASE,
+            )
+            affirmative = re.compile(
+                r"\b(?:correct\s+and\s+consistent|answer\s+is\s+correct|"
+                r"assistant(?:'s)?\s+answer\s+is\s+correct|"
+                r"no\s+(?:issues?|defects?|errors?|unsupported\s+claims?|"
+                r"missing\s+requirements?)|all\s+(?:key\s+)?(?:points|claims|"
+                r"items)\s+(?:are\s+)?correct|verdict\s*[:*]+\s*correct)\b",
+                re.IGNORECASE,
+            )
+            has_actionable_finding = False
+            for sentence in sentences:
+                match = negative_finding.search(sentence)
+                if not match:
+                    continue
+                prefix = sentence[max(0, match.start() - 45):match.start()]
+                if re.search(r"\b(?:no|not|without|none|neither|never)\s*$", prefix, re.I):
+                    continue
+                has_actionable_finding = True
+                break
+            status = (
+                "pass"
+                if affirmative.search(review) and not has_actionable_finding
+                else "needs_work" if has_actionable_finding else "unclear"
+            )
 
-        # Deterministic contradiction guard: a reviewer cannot call a plugin
-        # "omitted" when its exact name is visibly present in the answer.
-        # This protects against small models that overlook text in long answers.
+        # A reviewer cannot call a plugin omitted when its exact name is
+        # visibly present in the completed answer.
         omission_words = r"(?:miss(?:ed)?|omit(?:ted)?|not listed|not mentioned|not included|missing)"
         for match in re.finditer(r"\b([a-z][a-z0-9_]*_optional)\b", review, re.I):
             plugin_name = match.group(1)
@@ -649,7 +675,6 @@ class Orchestrator:
                 status = "pass"
                 break
 
-        # Deterministic gate: model verdict cannot override execution statuses.
         tasks = (audit_context or {}).get("tasks", [])
         if tasks and any(t.get("status") != "COMPLETED" for t in tasks):
             status = "needs_work"
