@@ -70,6 +70,33 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(brain.last_schemas, [])
         self.assertIn("QUALITY REVIEW", brain.last_messages[-1]["content"])
 
+    async def test_critic_verdict_is_parsed_after_model_preamble(self):
+        brain = FakeBrain(BrainReply(text=(
+            "### Expert Review\\nOverall assessment\\nVERDICT: PASS\\nNo issues."
+        )))
+        orch = self.make_orchestrator(brain)
+
+        event = await orch._emit_critic_review("request", "answer")
+
+        self.assertEqual(event.payload["status"], "pass")
+        self.assertTrue(event.payload["suppress_chat"])
+
+    async def test_critic_cannot_flag_plugin_as_omitted_when_answer_lists_it(self):
+        brain = FakeBrain(BrainReply(text=(
+            "### Expert Review\\nVERDICT: NEEDS_WORK\\n"
+            "The assistant missed listing vision_tools_optional."
+        )))
+        orch = self.make_orchestrator(brain)
+
+        event = await orch._emit_critic_review(
+            "List plugin statuses",
+            "Enabled but without tools: vision_tools_optional and voice_tools_optional.",
+        )
+
+        self.assertEqual(event.payload["status"], "pass")
+        self.assertIn("contradicted by the completed answer", event.payload["review"])
+        self.assertTrue(event.payload["suppress_chat"])
+
     async def test_critic_revision_keeps_original_answer_on_empty_revision(self):
         brain = FakeBrain(BrainReply(text="  "))
         orch = self.make_orchestrator(brain)
