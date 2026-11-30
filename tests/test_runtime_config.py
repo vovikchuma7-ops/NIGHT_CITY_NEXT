@@ -23,6 +23,14 @@ def _cfg(endpoint: str, api_key: str = ""):
     )
 
 
+def test_web_search_and_browser_tools_are_enabled_for_default_setup():
+    from jarvis.config import load_config
+
+    cfg = load_config()
+    assert cfg.plugins["web_tools"].enabled is True
+    assert cfg.plugins["browser_tools"].enabled is True
+
+
 def test_local_ollama_is_configured_without_api_key():
     status = _model_configuration_status(_cfg("http://localhost:11434/v1"))
 
