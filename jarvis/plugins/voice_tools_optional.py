@@ -41,9 +41,14 @@ def register(registry):
     # the latter remains a fallback for systems without Piper.
     voice_cfg = getattr(registry.cfg, "voice", None)
     piper_model = getattr(voice_cfg, "piper_model", "") if voice_cfg else ""
+    provider = str(getattr(voice_cfg, "provider", "auto") or "auto").lower().strip()
+    piper_requested = provider == "piper" or (
+        provider == "auto" and bool(getattr(voice_cfg, "piper_enabled", False))
+    )
     try:
         piper_ok = bool(
-            piper_model
+            piper_requested
+            and piper_model
             and importlib.util.find_spec("piper") is not None
             and registry.cfg.abs_path(piper_model).is_file()
         )
