@@ -62,7 +62,7 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         revised = await orch._revise_after_critic(
             "Назови модель и подтверди прохождение теста.",
             "В конфигурации указана openai_compatible.",
-            "VERDICT: NEEDS_WORK\\nНе названо имя модели и нет прямого ответа.",
+            "VERDICT: NEEDS_WORK\nНе названо имя модели и нет прямого ответа.",
         )
 
         self.assertIn("qwen3:4b", revised)
