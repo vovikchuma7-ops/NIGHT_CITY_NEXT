@@ -36,8 +36,8 @@ def register(registry):
         _tesseract = shutil.which("tesseract")
         if not _tesseract and os.name == "nt":
             for candidate in (
-                r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
-                r"C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe",
+                r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
             ):
                 if os.path.isfile(candidate):
                     _tesseract = candidate
