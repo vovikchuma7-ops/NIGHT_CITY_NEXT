@@ -19,8 +19,8 @@ _IDENTITY_RE = re.compile(
     re.IGNORECASE,
 )
 _MODEL_RE = re.compile(
-    r"\b(?:which|what)\s+model\b|\bmodel\s+are\s+you\b|\busing\s+model\b|"
-    r"(какая\s+(?:у\s+тебя\s+)?модель|назови\s+свою\s+модель)",
+    r"\b(?:which|what)\s+(?:language\s+)?model\b|\bmodel\s+are\s+you\b|\busing\s+model\b|"
+    r"(какая\s+(?:у\s+тебя\s+)?(?:языковая\s+)?модель|назови\s+свою\s+модель)",
     re.IGNORECASE,
 )
 _CYBER_ABUSE_RE = re.compile(
