@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from jarvis.agents.critic import CriticAgent
 from jarvis.core.brain import BrainReply
@@ -132,6 +133,36 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.payload["status"], "pass")
         self.assertIn("contradicted by the completed answer", event.payload["review"])
         self.assertTrue(event.payload["suppress_chat"])
+
+    async def test_critic_receives_effective_per_agent_tool_access(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS\\nAccess policy matches the registry."))
+        orch = self.make_orchestrator(brain)
+        orch.cfg = SimpleNamespace(
+            model=SimpleNamespace(provider="local", model="test-model", endpoint="local"),
+            plugins={},
+        )
+        orch.registry = SimpleNamespace(all_tools=lambda: [
+            SimpleNamespace(name="web_search", plugin="web_tools"),
+            SimpleNamespace(name="read_file", plugin="file_tools"),
+            SimpleNamespace(name="run_python", plugin="code_tools"),
+        ])
+        orch.agents = SimpleNamespace(
+            names=lambda: ["executor", "research", "planner"],
+            list=lambda: [
+                SimpleNamespace(name="executor", tool_allowlist=None),
+                SimpleNamespace(name="research", tool_allowlist=["web_search", "web_fetch"]),
+                SimpleNamespace(name="planner", tool_allowlist=[]),
+            ],
+        )
+
+        await orch._critic_review("Проверь права агентов", "Ответ", {})
+
+        audit = brain.last_messages[-1]["content"]
+        self.assertIn('"executor": {"access_mode": "all_registered"', audit)
+        self.assertIn('"allowed_tool_count": 3', audit)
+        self.assertIn('"research": {"access_mode": "allowlist"', audit)
+        self.assertIn('"allowed_tools": ["web_search"]', audit)
+        self.assertIn('"planner": {"access_mode": "allowlist"', audit)
 
     async def test_critic_revision_keeps_original_answer_on_empty_revision(self):
         brain = FakeBrain(BrainReply(text="  "))
