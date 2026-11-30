@@ -965,61 +965,136 @@ class Orchestrator:
                 result.append(agent.name)
         return result
 
+    def _fallback_explicit_tool_plan(
+        self, user_text: str, specialists: list[str]
+    ) -> list[dict] | None:
+        """Build a conservative plan when MANAGER output is not valid JSON.
+
+        Only tools explicitly named by the user and present in the live registry
+        are eligible. Steps are grouped by the registered specialist allowlist;
+        no tool name or capability is invented.
+        """
+        try:
+            registered = {str(tool.name) for tool in self.registry.all_tools()}
+        except Exception:  # noqa: BLE001
+            log.exception("could not inspect tools for explicit fallback plan")
+            return None
+
+        role_for_tool: dict[str, str] = {}
+        for role in specialists:
+            agent = self.agents.get(role) if self.agents is not None else None
+            if agent is None:
+                continue
+            allowlist = getattr(agent, "tool_allowlist", None)
+            permitted = registered if allowlist is None else registered & set(allowlist)
+            for name in permitted:
+                role_for_tool.setdefault(name, role)
+
+        # Split both real newlines and the literal backslash-n sequence that
+        # can arrive from copied chat text.
+        lines = [
+            line.strip()
+            for line in re.split(r"\r?\n|\\\\n", user_text or "")
+            if line.strip()
+        ]
+        grouped: dict[str, list[tuple[int, str, list[str]]]] = {}
+        for index, line in enumerate(lines):
+            matches = [
+                name for name in role_for_tool
+                if re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", line)
+            ]
+            if not matches:
+                continue
+            matches.sort(key=lambda name: line.casefold().find(name.casefold()))
+            role = role_for_tool[matches[0]]
+            grouped.setdefault(role, []).append((index, line, matches))
+
+        if not grouped:
+            return None
+
+        tasks = []
+        for role, entries in sorted(grouped.items(), key=lambda item: item[1][0][0]):
+            required = []
+            step_lines = []
+            for _, line, names in entries:
+                step_lines.append(line)
+                for name in names:
+                    if name not in required:
+                        required.append(name)
+            task = (
+                "Execute only the explicitly requested steps below. You MUST call "
+                "each listed registered tool, in the order shown, using the actual "
+                "tool interface. For dependent web research, use the URL returned by "
+                "web_search as the input to web_fetch. If a tool call is blocked or "
+                "fails, stop claiming success and report its exact result.\n"
+                "Required registered tools, in order: " + ", ".join(required) +
+                "\nUser steps:\n" + "\n".join(step_lines) +
+                "\nReturn the actual tool outputs and clearly identify failures."
+            )
+            tasks.append({"agent": role, "task": task, "depends_on": []})
+
+        return tasks[:4] or None
+
     async def _manager_plan(self, user_text: str, attachments: list[dict] | None = None) -> list[dict] | None:
-        """Ask MANAGER for a small JSON plan and validate every field."""
+        """Ask MANAGER for a JSON plan, then fall back to explicit live tools."""
         specialists = self._hybrid_specialists()
         manager = self.agents.get("manager") if self.agents is not None else None
-        if manager is None or not specialists:
-            return None
-        prompt = [
-            {"role": "system", "content": (
-                manager.system_prompt + "\n\nCreate an execution plan. Return ONLY JSON "
-                '{"tasks":[{"agent":"role","task":"concrete assignment","depends_on":[]}]} . '
-                "Available specialists: " + ", ".join(specialists) + ". "
-                "Use 1 to 4 tasks, ordered by dependency. Dependencies are zero-based indices "
-                "of earlier tasks only. Do not assign manager, planner, critic, or executor. "
-                'If no specialist work is needed return {"tasks":[]}.'
-            )},
-            {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000] + (
-                "\n\nATTACHMENTS METADATA:\n" + _to_str([
-                    {k: str(item.get(k, ""))[:240] for k in ("name", "filename", "type", "mime_type", "size")}
-                    for item in (attachments or [])[:8] if isinstance(item, dict)
-                ]) if attachments else ""
-            )},
-        ]
-        try:
-            reply = await self.brain.chat(prompt, tool_schemas=[])
-            raw = (reply.text or "").strip()
-            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+        if manager is not None and specialists:
+            prompt = [
+                {"role": "system", "content": (
+                    manager.system_prompt + "\n\nCreate an execution plan. Return ONLY JSON "
+                    '{"tasks":[{"agent":"role","task":"concrete assignment","depends_on":[]}]} . '
+                    "Available specialists: " + ", ".join(specialists) + ". "
+                    "Use 1 to 4 tasks, ordered by dependency. Dependencies are zero-based indices "
+                    "of earlier tasks only. Do not assign manager, planner, critic, or executor. "
+                    'If no specialist work is needed return {"tasks":[]}.'
+                )},
+                {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000] + (
+                    "\n\nATTACHMENTS METADATA:\n" + _to_str([
+                        {k: str(item.get(k, ""))[:240] for k in ("name", "filename", "type", "mime_type", "size")}
+                        for item in (attachments or [])[:8] if isinstance(item, dict)
+                    ]) if attachments else ""
+                )},
+            ]
             try:
-                data = json.loads(raw)
-            except json.JSONDecodeError:
-                start, end = raw.find("{"), raw.rfind("}")
-                if start < 0 or end <= start:
-                    return None
-                data = json.loads(raw[start:end + 1])
-            tasks = data.get("tasks") if isinstance(data, dict) else None
-            if not isinstance(tasks, list) or not 1 <= len(tasks) <= 4:
-                return None
-            validated = []
-            for item in tasks:
-                if not isinstance(item, dict):
-                    return None
-                role = str(item.get("agent", "")).strip().lower()
-                task = str(item.get("task", "")).strip()
-                deps = item.get("depends_on", [])
-                if role not in specialists or not task or len(task) > 1600:
-                    return None
-                if not isinstance(deps, list) or any(
-                    type(d) is not int or d < 0 or d >= len(validated) for d in deps
-                ) or len(set(deps)) != len(deps):
-                    return None
-                validated.append({"agent": role, "task": task, "depends_on": deps})
-            return validated
-        except Exception:
-            log.exception("hybrid manager planning failed; using normal chat path")
-            return None
+                reply = await self.brain.chat(prompt, tool_schemas=[])
+                raw = (reply.text or "").strip()
+                raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+                raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.IGNORECASE).strip()
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    start, end = raw.find("{"), raw.rfind("}")
+                    data = json.loads(raw[start:end + 1]) if start >= 0 and end > start else None
+                tasks = data.get("tasks") if isinstance(data, dict) else None
+                if isinstance(tasks, list) and 1 <= len(tasks) <= 4:
+                    validated = []
+                    for item in tasks:
+                        if not isinstance(item, dict):
+                            validated = []
+                            break
+                        role = str(item.get("agent", "")).strip().lower()
+                        task = str(item.get("task", "")).strip()
+                        deps = item.get("depends_on", [])
+                        if (
+                            role not in specialists or not task or len(task) > 1600
+                            or not isinstance(deps, list)
+                            or any(type(d) is not int or d < 0 or d >= len(validated) for d in deps)
+                            or len(set(deps)) != len(deps)
+                        ):
+                            validated = []
+                            break
+                        validated.append({"agent": role, "task": task, "depends_on": deps})
+                    if validated:
+                        return validated
+                log.warning("MANAGER returned an empty or invalid plan; trying explicit-tool fallback")
+            except Exception:  # noqa: BLE001
+                log.exception("hybrid manager planning failed; trying explicit-tool fallback")
+
+        fallback = self._fallback_explicit_tool_plan(user_text, specialists)
+        if fallback:
+            log.warning("using explicit-tool fallback plan with %d specialist task(s)", len(fallback))
+        return fallback
 
     async def _run_specialist_task(
         self, agent_name: str, task: str, user_text: str, prior_results: list[str]
@@ -1422,6 +1497,32 @@ class Orchestrator:
                 yield event
             if hybrid_handled:
                 return
+
+            # Never silently downgrade a compound request to casual chat when
+            # MANAGER could not create a plan and no explicit-tool fallback exists.
+            final = (
+                "Не удалось сформировать проверяемый план выполнения этой многошаговой задачи. "
+                "Инструменты не вызывались, действия не выполнены. Проверьте доступность "
+                "специалистов и журнал MANAGER; после исправления маршрутизации повторите запрос."
+            )
+            audit = {
+                "response_source": "hybrid planning failure",
+                "plan_created": False,
+                "tool_calls": 0,
+                "tasks": [],
+            }
+            critic = await self._emit_critic_review(user_text, final, audit)
+            critic.payload.update(
+                status="needs_work",
+                review="VERDICT: NEEDS_WORK\\nMANAGER did not produce a valid plan and no explicit registered-tool fallback was available. No tools were called.",
+            )
+            critic.text = f"CRITIC (needs_work): {critic.payload['review']}"
+            yield critic
+            self._history.append({"role": "assistant", "content": final})
+            self.memory.append_message("assistant", final)
+            yield Event(EventKind.ASSISTANT, text=final)
+            yield Event(EventKind.DONE)
+            return
 
         # Deterministic intent routing is reserved for single-action requests.
         intent = classify_intent(user_text)
