@@ -209,7 +209,7 @@ def register(registry):
                 "DO NOT chain webcam_snapshot + analyze_image manually — call "
                 "webcam_see instead."
             ),
-            permission=Permission.SAFE,
+            permission=Permission.DANGEROUS,
             parameters={
                 "type": "object",
                 "properties": {
