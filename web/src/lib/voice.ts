@@ -502,7 +502,7 @@ const HALLUCINATION_RE = /^\s*(?:thanks?[\s,.!?]*(?:for\s+watching|for\s+listeni
 // Non-lexical interjections / vocal noise (throat-clears, "oh", "uh", "hmm").
 // In the armed follow-up window these would otherwise auto-submit as a chat
 // and cancel any in-flight task. Drop them — they carry no command.
-const FILLER_RE = /^\s*(?:oh+|uh+|um+|hmm+|hm|ah+|aha|eh+|mm+|er+|huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my|yeah|yep|nope|hu)[\s,.!?…]*$/i;
+const FILLER_RE = /^\s*(?:oh+|uh+|um+|hmm+|hm|ah+|aha|eh+|mm+|er+|huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my|yeah|yep|nope|hu|угу|ага|хм+|эм+|мм+|м-м|мгм)[\s,.!?…]*$/iu;
 const FOLLOWUP_WAKE_MS  = 10_000;
 const FOLLOWUP_REPLY_MS = 20_000;
 // VAD often chops one spoken sentence into 2+ STT clips on short pauses.
