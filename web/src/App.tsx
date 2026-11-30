@@ -183,7 +183,7 @@ export default function App() {
     greetedRef.current = true;
     const h = new Date().getHours();
     const part = h < 12 ? "morning" : h < 18 ? "afternoon" : "evening";
-    const text = `Good ${part}, sir. All systems are online and at your service.`;
+    const text = `Good ${part}, sir. NIGHT CITY is here. What shall we do?`;
     try {
       if (sessionStorage.getItem(GREETING_SESSION_KEY) === "1") return;
       sessionStorage.setItem(GREETING_SESSION_KEY, "1");
