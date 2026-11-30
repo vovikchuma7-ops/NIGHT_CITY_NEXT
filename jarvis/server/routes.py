@@ -174,7 +174,7 @@ async def stream_logs(request: Request):
         },
     )
 
-JARVIS_TTS_VOICE = "en-GB-ThomasNeural"
+JARVIS_TTS_VOICE = "ru-RU-SvetlanaNeural"
 NVIDIA_WAVEGLOW_URL = (
     "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tlt-jarvis/"
     "models/speechsynthesis_waveglow?version=deployable_v1.0"
@@ -817,14 +817,14 @@ async def tts_status(request: Request):
     piper_ready = _piper_available(cfg)
 
     if piper_ready:
-        provider, label, voice, lang = "piper", "JARVIS (Piper, community model)", "jarvis", "en-GB"
+        provider, label, voice, lang = "piper", "Irina (Piper, local Russian female)", "ru_RU-irina-medium", "ru-RU"
     elif riva_ready:
         provider, label, voice, lang = "nvidia-riva", "NVIDIA Riva / Jarvis TTS", cfg.voice.riva_voice, cfg.voice.riva_language_code
     else:
         provider = "edge-tts"
-        label = "Microsoft Ryan Neural (British male)"
+        label = "Microsoft Svetlana Neural (Russian female)"
         voice = cfg.voice.edge_voice
-        lang = "en-GB"
+        lang = "ru-RU"
 
     return {
         "available": edge_available or riva_ready or piper_ready,
@@ -838,14 +838,14 @@ async def tts_status(request: Request):
                 "enabled":  bool(getattr(cfg.voice, "piper_enabled", False)),
                 "available": piper_ready,
                 "model":    str(cfg.abs_path(cfg.voice.piper_model)),
-                "note":     "Install: pip install piper-tts. Model: huggingface.co/jgkawell/jarvis (en_GB-jarvis-medium.onnx).",
+                "note":     "Install the local Russian Irina voice with install-piper-irina.bat.",
             },
             "edge_tts": {
                 "available": edge_available,
                 "voice": cfg.voice.edge_voice,
                 "rate":  cfg.voice.edge_rate,
                 "pitch": cfg.voice.edge_pitch,
-                "label": "Microsoft Ryan Neural",
+                "label": "Microsoft Svetlana Neural (Russian female)",
             },
             "nvidia_riva": {
                 "enabled": _riva_enabled(cfg),
