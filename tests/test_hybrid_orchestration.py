@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from jarvis.agents.base import AgentRegistry
 from jarvis.agents.code import CodeAgent
+from jarvis.agents.file import FileAgent
 from jarvis.agents.manager import ManagerAgent
 from jarvis.agents.research import ResearchAgent
 from jarvis.core.brain import BrainReply
@@ -128,6 +129,51 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("web_search, web_fetch", plan[0]["task"])
         self.assertIn("run_python", plan[1]["task"])
         self.assertEqual(len(brain.calls), 1)
+
+    async def test_manager_misrouted_explicit_tool_plan_falls_back_to_allowed_roles(self):
+        brain = QueueBrain([BrainReply(text='{"tasks":[{"agent":"research","task":"Use web_search","depends_on":[]},{"agent":"file","task":"Use web_fetch","depends_on":[]}]}')])
+        orch = self.make_orchestrator(brain)
+        orch.agents.add(ResearchAgent())
+        orch.agents.add(FileAgent())
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [
+                SimpleNamespace(name="web_search"),
+                SimpleNamespace(name="web_fetch"),
+                SimpleNamespace(name="run_python"),
+            ],
+            get=lambda name: None,
+        )
+        request = (
+            "1. Use web_search to find the official Ollama docs.\\n"
+            "2. Use web_fetch to read the page.\\n"
+            "3. Use run_python to calculate 12345 * 6789."
+        )
+        plan = await orch._manager_plan(request)
+        self.assertEqual([task["agent"] for task in plan], ["research", "code"])
+        self.assertIn("web_search, web_fetch", plan[0]["task"])
+        self.assertIn("run_python", plan[1]["task"])
+
+    async def test_specialist_retries_once_when_required_tool_was_not_called(self):
+        brain = QueueBrain([
+            BrainReply(text="I will run the calculation now."),
+            BrainReply(text="I still cannot call tools."),
+        ])
+        orch = self.make_orchestrator(brain)
+        orch.agents.add(CodeAgent())
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [SimpleNamespace(name="run_python")],
+            get=lambda name: None,
+        )
+        events = [event async for event in orch._run_specialist_task(
+            "code",
+            "Required registered tools, in order: run_python\\nCalculate 12345 * 6789.",
+            "Use run_python to calculate 12345 * 6789.",
+            [],
+        )]
+        terminal = next(event for event in events if event.payload.get("task_status"))
+        self.assertEqual(terminal.payload["task_status"], "UNVERIFIED")
+        self.assertEqual(len(brain.calls), 2)
+        self.assertIn("Make the actual tool call", brain.calls[1][0][-1]["content"])
 
     async def test_explicit_fallback_never_invents_unregistered_tools(self):
         brain = QueueBrain([BrainReply(text="Hello! How can I help?")])

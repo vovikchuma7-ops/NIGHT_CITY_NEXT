@@ -1035,6 +1035,37 @@ class Orchestrator:
 
         return tasks[:4] or None
 
+    def _plan_respects_explicit_tools(self, plan: list[dict], user_text: str) -> bool:
+        """Reject MANAGER plans that misroute tools explicitly named by the user."""
+        try:
+            registered = {str(tool.name) for tool in self.registry.all_tools()}
+        except Exception:  # noqa: BLE001
+            log.exception("could not inspect registered tools while validating MANAGER plan")
+            return False
+
+        requested = {
+            name for name in registered
+            if re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", user_text or "")
+        }
+        if not requested:
+            return True
+
+        for name in requested:
+            assigned = False
+            for item in plan:
+                role = str(item.get("agent", "")).strip().lower()
+                task = str(item.get("task", ""))
+                agent = self.agents.get(role) if self.agents is not None else None
+                if agent is None or not agent.applies_to(name):
+                    continue
+                if re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", task):
+                    assigned = True
+                    break
+            if not assigned:
+                log.warning("MANAGER plan omitted or misrouted explicitly requested tool: %s", name)
+                return False
+        return True
+
     async def _manager_plan(self, user_text: str, attachments: list[dict] | None = None) -> list[dict] | None:
         """Ask MANAGER for a JSON plan, then fall back to explicit live tools."""
         specialists = self._hybrid_specialists()
@@ -1085,8 +1116,10 @@ class Orchestrator:
                             validated = []
                             break
                         validated.append({"agent": role, "task": task, "depends_on": deps})
-                    if validated:
+                    if validated and self._plan_respects_explicit_tools(validated, user_text):
                         return validated
+                    if validated:
+                        log.warning("MANAGER plan did not assign every explicitly requested tool to an allowed specialist")
                 log.warning("MANAGER returned an empty or invalid plan; trying explicit-tool fallback")
             except Exception:  # noqa: BLE001
                 log.exception("hybrid manager planning failed; trying explicit-tool fallback")
@@ -1111,6 +1144,14 @@ class Orchestrator:
         collected: list[str] = []
         tool_calls = successes = blocked = failures = 0
         successful_tools: set[str] = set()
+        attempted_tools: set[str] = set()
+        no_call_retries = 0
+        registered_for_task = {str(t.name) for t in self.registry.all_tools()}
+        required_tools = {
+            name for name in registered_for_task
+            if re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", task)
+            and agent.applies_to(name)
+        }
         hop_limit_reached = False
         try:
             prior = "\n\n".join(f"RESULT {i+1}:\n{v[:3000]}" for i, v in enumerate(prior_results))
@@ -1132,8 +1173,24 @@ class Orchestrator:
                 if part:
                     collected.append(part)
                 if not reply.tool_calls:
+                    missing = required_tools - attempted_tools
+                    if missing and no_call_retries < 1:
+                        no_call_retries += 1
+                        messages.append({"role": "assistant", "content": reply.raw or part})
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "EXECUTION REQUIREMENT: You have not called these required tools yet: "
+                                + ", ".join(sorted(missing))
+                                + ". Do not describe or simulate their use. Make the actual tool call(s) "
+                                  "now using the tool schemas supplied to you. If an argument is unavailable, "
+                                  "state exactly what input is missing instead of inventing it."
+                            ),
+                        })
+                        continue
                     break
                 tool_calls += len(reply.tool_calls)
+                attempted_tools.update(tc.name for tc in reply.tool_calls)
                 if any(tc.call_id for tc in reply.tool_calls):
                     messages.append({
                         "role": "assistant", "content": reply.raw or part,
@@ -1176,6 +1233,14 @@ class Orchestrator:
                 status = "COMPLETED"
             else:
                 status = "UNVERIFIED"
+
+            missing_success = required_tools - successful_tools
+            if missing_success and status == "COMPLETED":
+                status = "PARTIAL" if successes else "UNVERIFIED"
+                collected.append(
+                    "Required tool evidence missing: " + ", ".join(sorted(missing_success))
+                    + ". The task cannot be marked COMPLETED."
+                )
 
             # A search-result list is discovery evidence, not evidence that
             # requested facts were read from a source page.
