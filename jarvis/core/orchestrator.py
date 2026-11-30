@@ -581,14 +581,79 @@ class Orchestrator:
             text, flags=re.IGNORECASE)
         return len(cues) >= 1 or len(set(v.casefold() for v in verbs)) >= 3
 
+    def _agent_roster_reply(self, user_text: str) -> str | None:
+        """Answer explicit agent-roster questions from the live registry, not model recall."""
+        text = (user_text or "").strip()
+        if not re.search(r"\b(?:agents?|агент\w*)\b", text, re.IGNORECASE):
+            return None
+        if not re.search(
+            r"\b(?:what|which|list|describe|explain|registered|available)\b|"
+            r"\b(?:какие|список|перечисли|объясни|расскажи|зарегистрирован\w*|"
+            r"доступн\w*|за\s+что\s+отвеча\w*)\b",
+            text, re.IGNORECASE,
+        ):
+            return None
+        agents = getattr(self, "agents", None)
+        if agents is None or not callable(getattr(agents, "list", None)):
+            return "Реестр агентов недоступен в текущем запуске. Не буду придумывать список."
+        try:
+            registered = agents.list()
+        except Exception:  # noqa: BLE001
+            log.exception("could not read agent registry for deterministic roster reply")
+            return "Не удалось прочитать реестр агентов. Проверь журнал запуска NIGHT CITY."
+        if not registered:
+            return "В текущем запуске NIGHT CITY нет зарегистрированных агентов."
+        registry = getattr(self, "registry", None)
+        try:
+            available_tools = {
+                tool.name for tool in registry.all_tools()
+            } if registry is not None else set()
+        except Exception:  # noqa: BLE001
+            available_tools = set()
+
+        lines = [
+            f"В реестре NIGHT CITY зарегистрировано ролей: {len(registered)}.",
+            "Это роли одного оркестратора, а не отдельные запущенные модели. "
+            "Они используют текущую настроенную LLM и получают разные инструкции и права.",
+        ]
+        for agent in registered:
+            description = (getattr(agent, "description", "") or "").strip()
+            allowlist = getattr(agent, "tool_allowlist", None)
+            if allowlist is None:
+                access = "доступ ко всем зарегистрированным инструментам"
+            elif not allowlist:
+                access = "аналитическая роль без прямого вызова инструментов"
+            else:
+                usable = sorted(set(allowlist) & available_tools)
+                access = (
+                    "доступные инструменты: " + ", ".join(usable)
+                    if usable else
+                    "роль зарегистрирована, но её инструменты сейчас не подключены"
+                )
+            lines.append(f"- **{agent.name}** — {description} ({access}).")
+        lines.append(
+            "Наличие роли в реестре не означает, что все её дополнительные устройства "
+            "или плагины (например, микрофон, камера или браузер) доступны: это зависит "
+            "от подключённых инструментов и настроек."
+        )
+        return "\n".join(lines)
+
     def _hybrid_specialists(self) -> list[str]:
-        """Return enabled specialist roles with explicit tool policies."""
+        """Return enabled specialist roles that have at least one live allowed tool."""
         if self.agents is None:
             return []
         allowed = {"code", "file", "research", "system", "memory", "vision", "voice"}
+        try:
+            available_tools = {tool.name for tool in self.registry.all_tools()}
+        except Exception:  # noqa: BLE001
+            log.exception("could not inspect registered tools for hybrid specialist selection")
+            return []
         result = []
         for agent in self.agents.list():
-            if agent.name in allowed and agent.tool_allowlist:
+            allowlist = getattr(agent, "tool_allowlist", None)
+            if agent.name in allowed and allowlist and any(
+                tool_name in available_tools for tool_name in allowlist
+            ):
                 result.append(agent.name)
         return result
 
@@ -878,6 +943,33 @@ class Orchestrator:
         # Capture durable self-disclosure ("my name is…", "I prefer…") into
         # long-term semantic memory. Gated + best-effort.
         await self._auto_remember(user_text)
+
+        # Agent inventory is deterministic runtime data. Answer explicit
+        # roster questions directly so a small local model cannot hallucinate
+        # that registered roles or tools do not exist.
+        agent_roster = self._agent_roster_reply(user_text)
+        if agent_roster:
+            audit = {
+                "registered_agents": [
+                    {
+                        "name": agent.name,
+                        "description": agent.description,
+                        "available_tools": (
+                            sorted(set(agent.tool_allowlist) & {
+                                tool.name for tool in self.registry.all_tools()
+                            }) if agent.tool_allowlist else []
+                        ),
+                    }
+                    for agent in self.agents.list()
+                ] if self.agents is not None else [],
+                "response_source": "live AgentRegistry and PluginRegistry",
+            }
+            yield await self._emit_critic_review(user_text, agent_roster, audit)
+            self._history.append({"role": "assistant", "content": agent_roster})
+            self.memory.append_message("assistant", agent_roster)
+            yield Event(EventKind.ASSISTANT, text=agent_roster)
+            yield Event(EventKind.DONE)
+            return
 
         immediate = core_reply(user_text, self.cfg)
         if immediate:
