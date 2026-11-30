@@ -57,6 +57,11 @@ class AgentRuntimeRegressionTests(unittest.TestCase):
                 description="Screenshot and OCR analysis.",
                 tool_allowlist=["screenshot", "screen_ocr"],
             ),
+            SimpleNamespace(
+                name="executor",
+                description="Executes approved plans.",
+                tool_allowlist=None,
+            ),
         ]
         orch = Orchestrator.__new__(Orchestrator)
         orch.agents = SimpleNamespace(list=lambda: agents)
@@ -73,6 +78,8 @@ class AgentRuntimeRegressionTests(unittest.TestCase):
         self.assertIn("**code**", answer)
         self.assertIn("доступные инструменты: write_file", answer)
         self.assertIn("**vision**", answer)
+        self.assertIn("**executor**", answer)
+        self.assertIn("доступ ко всем зарегистрированным инструментам", answer)
         self.assertIn("инструменты сейчас не подключены", answer)
         self.assertIn("не отдельные запущенные модели", answer)
 
