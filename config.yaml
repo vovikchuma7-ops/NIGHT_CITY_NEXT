@@ -138,8 +138,8 @@ plugins:
   system_monitor:        { enabled: true }
   code_tools:            { enabled: true }
   memory_tools:          { enabled: true }
-  web_tools:             { enabled: false, provider: duckduckgo }
-  browser_tools:         { enabled: false }
+  web_tools:             { enabled: true, provider: duckduckgo }
+  browser_tools:         { enabled: true }
   agent_backend_tools:   { enabled: true }
   voice_tools_optional:  { enabled: true }
   vision_tools_optional: { enabled: true }
