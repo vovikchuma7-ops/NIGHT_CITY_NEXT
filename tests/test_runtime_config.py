@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from jarvis.core.responses import core_reply
-from jarvis.server.routes import _model_configuration_status
+from jarvis.server.routes import _agent_runtime_info, _model_configuration_status
 
 
 def _cfg(endpoint: str, api_key: str = ""):
@@ -70,3 +70,49 @@ def test_russian_language_model_question_uses_configured_model_reply():
 
     assert "В конфигурации NIGHT CITY указана модель qwen3:4b" in answer
     assert "не подтверждает доступность сервера" in answer
+
+
+def test_agent_api_distinguishes_policy_from_live_tool_availability():
+    available = {"read_file", "write_file"}
+    code = _agent_runtime_info(
+        SimpleNamespace(
+            name="code",
+            description="Writes and debugs code.",
+            tool_allowlist=["read_file", "write_file", "run_python"],
+        ),
+        available,
+    )
+    vision = _agent_runtime_info(
+        SimpleNamespace(
+            name="vision",
+            description="Image analysis.",
+            tool_allowlist=["screenshot"],
+        ),
+        available,
+    )
+    manager = _agent_runtime_info(
+        SimpleNamespace(
+            name="manager",
+            description="Plans work.",
+            tool_allowlist=[],
+        ),
+        available,
+    )
+    executor = _agent_runtime_info(
+        SimpleNamespace(
+            name="executor",
+            description="Executes plans.",
+            tool_allowlist=None,
+        ),
+        available,
+    )
+
+    assert code["tools"] == ["read_file", "write_file", "run_python"]
+    assert code["available_tools"] == ["read_file", "write_file"]
+    assert code["tools_ready"] is True
+    assert vision["tools_ready"] is False
+    assert vision["available_tools"] == []
+    assert manager["access"] == "reasoning_only"
+    assert manager["tools_ready"] is True
+    assert executor["access"] == "unrestricted"
+    assert executor["available_tools"] == ["read_file", "write_file"]
