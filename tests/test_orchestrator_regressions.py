@@ -39,6 +39,63 @@ class AgentPromptRegressionTests(unittest.TestCase):
         self.assertNotIn("- executor:", prompt)
 
 
+class AgentRuntimeRegressionTests(unittest.TestCase):
+    def test_agent_roster_answer_uses_live_registry_and_live_tool_availability(self):
+        agents = [
+            SimpleNamespace(
+                name="manager",
+                description="Coordinates specialist work.",
+                tool_allowlist=[],
+            ),
+            SimpleNamespace(
+                name="code",
+                description="Writes and debugs code.",
+                tool_allowlist=["write_file", "run_python"],
+            ),
+            SimpleNamespace(
+                name="vision",
+                description="Screenshot and OCR analysis.",
+                tool_allowlist=["screenshot", "screen_ocr"],
+            ),
+        ]
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.agents = SimpleNamespace(list=lambda: agents)
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [SimpleNamespace(name="write_file")]
+        )
+
+        answer = orch._agent_roster_reply(
+            "Объясни, какие агенты NIGHT CITY зарегистрированы и за что отвечает каждый."
+        )
+
+        self.assertIn("зарегистрировано ролей: 3", answer)
+        self.assertIn("**manager**", answer)
+        self.assertIn("**code**", answer)
+        self.assertIn("доступные инструменты: write_file", answer)
+        self.assertIn("**vision**", answer)
+        self.assertIn("инструменты сейчас не подключены", answer)
+        self.assertIn("не отдельные запущенные модели", answer)
+
+    def test_agent_roster_answer_does_not_intercept_unrelated_requests(self):
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.agents = SimpleNamespace(list=lambda: [])
+        self.assertIsNone(orch._agent_roster_reply("Привет, NIGHT CITY"))
+
+    def test_hybrid_specialists_require_at_least_one_registered_tool(self):
+        agents = [
+            SimpleNamespace(name="code", tool_allowlist=["write_file", "run_python"]),
+            SimpleNamespace(name="vision", tool_allowlist=["screenshot"]),
+            SimpleNamespace(name="critic", tool_allowlist=[]),
+        ]
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.agents = SimpleNamespace(list=lambda: agents)
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [SimpleNamespace(name="write_file")]
+        )
+
+        self.assertEqual(orch._hybrid_specialists(), ["code"])
+
+
 class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_pre_hook_arguments_are_revalidated_before_execution(self):
         called = []
