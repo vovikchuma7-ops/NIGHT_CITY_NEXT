@@ -95,7 +95,10 @@ function Header() {
 
 function isCriticTrace(value: string): boolean {
   const normalized = String(value || "").trim().replace(/^[\s>*_`#\\]+/, "");
-  return /^CRITIC\b/i.test(normalized);
+  // Hide the internal QA trace even if markdown escaping or a role mismatch
+  // leaves decoration before the CRITIC label.
+  return /\bCRITIC\s*\((?:pass|needs_work|unavailable|unclear)\)\s*:/i.test(normalized)
+    || /^CRITIC\b/i.test(normalized);
 }
 
 function EmptyState() {
