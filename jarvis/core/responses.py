@@ -60,8 +60,9 @@ def core_reply(user_text: str, cfg: Config) -> str | None:
 
     if _MODEL_RE.search(text):
         return (
-            f"Запущена модель `{cfg.model.model}` через адаптер "
-            f"`{cfg.model.provider}` по адресу `{cfg.model.endpoint}`."
+            f"В конфигурации NIGHT CITY указана модель `{cfg.model.model}` "
+            f"через адаптер `{cfg.model.provider}` по адресу `{cfg.model.endpoint}`. "
+            "Это не подтверждает доступность сервера без отдельной проверки."
         )
 
     if _OS_RE.search(text):
