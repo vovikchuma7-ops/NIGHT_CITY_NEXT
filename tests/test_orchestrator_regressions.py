@@ -73,7 +73,7 @@ class AgentRuntimeRegressionTests(unittest.TestCase):
             "Объясни, какие агенты NIGHT CITY зарегистрированы и за что отвечает каждый."
         )
 
-        self.assertIn("зарегистрировано ролей: 3", answer)
+        self.assertIn("зарегистрировано ролей: 4", answer)
         self.assertIn("**manager**", answer)
         self.assertIn("**code**", answer)
         self.assertIn("доступные инструменты: write_file", answer)
