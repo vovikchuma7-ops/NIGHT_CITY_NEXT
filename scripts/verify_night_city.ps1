@@ -54,6 +54,12 @@ try {
     $AgentData = Invoke-RestMethod -Uri "http://127.0.0.1:7341/api/agents" -TimeoutSec 4
     $ToolData = Invoke-RestMethod -Uri "http://127.0.0.1:7341/api/tools" -TimeoutSec 4
     Show-Result "Live agent registry" (@($AgentData.agents).Count -gt 0) "$(@($AgentData.agents).Count) agents"
+    $UnavailableAgents = @($AgentData.agents | Where-Object { $_.tools_ready -eq $false } | ForEach-Object { $_.name })
+    if ($UnavailableAgents.Count -eq 0) {
+        Show-Result "Agent tool readiness" $true "all tool-requiring roles have live tools"
+    } else {
+        Show-Result "Agent tool readiness" $false ("no live allowed tools: " + ($UnavailableAgents -join ", "))
+    }
     Show-Result "Live tool registry" (@($ToolData.tools).Count -gt 0) "$(@($ToolData.tools).Count) tools"
 } catch {
     Show-Result "NIGHT CITY backend" $false "not running; start it with START_NIGHT_CITY.bat"
