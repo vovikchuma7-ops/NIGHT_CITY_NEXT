@@ -45,7 +45,7 @@ MEDIA_PREFIX = "__JARVIS_MEDIA__"
 
 def _first_search_result_url(result_text: str, *, require_ollama: bool = False) -> str | None:
     """Return the first usable URL from a real web_search result summary."""
-    for match in re.findall(r"https?://[^\\s<>\"']+", result_text or "", flags=re.IGNORECASE):
+    for match in re.findall(r"https?://[^\s<>\"']+", result_text or "", flags=re.IGNORECASE):
         candidate = match.rstrip(".,;:)]}")
         try:
             parsed = urlparse(candidate)
