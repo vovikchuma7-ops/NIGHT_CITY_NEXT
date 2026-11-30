@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Continue"
+$ToolNames = @()
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $env:PYTHONDONTWRITEBYTECODE = "1"
@@ -54,6 +55,7 @@ try {
     Show-Result "NIGHT CITY backend" ($Health.status -eq "online") "http://127.0.0.1:7341"
     $AgentData = Invoke-RestMethod -Uri "http://127.0.0.1:7341/api/agents" -TimeoutSec 4
     $ToolData = Invoke-RestMethod -Uri "http://127.0.0.1:7341/api/tools" -TimeoutSec 4
+    $ToolNames = @($ToolData.tools | ForEach-Object { $_.name })
     Show-Result "Live agent registry" (@($AgentData.agents).Count -gt 0) "$(@($AgentData.agents).Count) agents"
     $UnavailableAgents = @($AgentData.agents | Where-Object { $_.tools_ready -eq $false } | ForEach-Object { $_.name })
     if ($UnavailableAgents.Count -eq 0) {
@@ -77,6 +79,43 @@ $WhisperCheck = & $Python -c "import faster_whisper; print('available')" 2>$null
 Show-Result "Whisper Python package" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "available" } else { "not installed" })
 $MicCheck = & $Python -c "import pyaudio; print('available')" 2>$null
 Show-Result "PyAudio microphone backend" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "available" } else { "not installed" })
+$SpeechRecognitionCheck = & $Python -c "import speech_recognition; print('available')" 2>$null
+Show-Result "Backend microphone capture" ($LASTEXITCODE -eq 0 -and $MicCheck) $(if ($LASTEXITCODE -eq 0 -and $MicCheck) { "SpeechRecognition + PyAudio available" } else { "optional; browser microphone uses /api/stt and does not require PyAudio" })
+
+# Voice status is authoritative for the actual server TTS provider, not just installed packages.
+try {
+    $TtsStatus = Invoke-RestMethod -Uri "http://127.0.0.1:7341/api/tts/status" -TimeoutSec 4
+    Show-Result "Server TTS" ([bool]$TtsStatus.available) "$($TtsStatus.provider): $($TtsStatus.label)"
+    Show-Result "Piper runtime" ([bool]$TtsStatus.providers.piper.available) $TtsStatus.providers.piper.model
+} catch {
+    Show-Result "Server TTS status" $false "backend is not running or /api/tts/status is unavailable"
+}
+
+# Vision dependencies are independent: OCR/screenshot can work without a VLM.
+$MssCheck = & $Python -c "import mss; print('available')" 2>$null
+Show-Result "Desktop screenshot dependency" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "mss available" } else { "install with INSTALL_FULL_CAPABILITIES.bat" })
+$CvCheck = & $Python -c "import cv2; print('available')" 2>$null
+Show-Result "Webcam dependency" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "opencv-python available" } else { "install with INSTALL_FULL_CAPABILITIES.bat" })
+$OcrCheck = & $Python -c "import pytesseract; from PIL import Image; print('available')" 2>$null
+Show-Result "OCR Python dependencies" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "pytesseract + Pillow available" } else { "install with INSTALL_FULL_CAPABILITIES.bat" })
+$Tesseract = Get-Command tesseract -ErrorAction SilentlyContinue
+Show-Result "Tesseract OCR executable" ($null -ne $Tesseract) $(if ($Tesseract) { $Tesseract.Source } else { "install with install-tesseract.bat" })
+$VisionModelReady = $Cfg.model -match "(?i)(-vl|vision|llava|moondream|pixtral|minicpm-v|internvl|gemma3|phi-?3-vision)"
+Show-Result "Configured multimodal model" $VisionModelReady $Cfg.model
+if ($Installed) {
+    Show-Result "Qwen3-VL in Ollama" ($Installed -contains "qwen3-vl:4b") "optional local image-understanding model"
+}
+
+# Live web/browser tool checks when the backend is running.
+if ($ToolNames.Count -gt 0) {
+    Show-Result "Internet search tool" ($ToolNames -contains "web_search")
+    Show-Result "Web page fetch tool" ($ToolNames -contains "web_fetch")
+    Show-Result "Browser automation tool" ($ToolNames -contains "browser_open")
+    $PlaywrightCheck = & $Python -c "import playwright; print('available')" 2>$null
+    Show-Result "Playwright Python package" ($LASTEXITCODE -eq 0)
+} else {
+    Show-Result "Web/browser live tool checks" $false "start NIGHT CITY to inspect the live tool registry"
+}
 
 # Check the built frontend.
 Show-Result "Built frontend" (Test-Path (Join-Path $Root "web\dist\index.html")) "web\dist\index.html"
