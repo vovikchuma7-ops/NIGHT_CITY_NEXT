@@ -1,10 +1,8 @@
 # Lightweight optional integrations for a local Windows setup.
 # These add voice input/output, webcam/screenshot, OCR, browser and GPU telemetry.
 # Large image/3D model dependencies are kept in requirements-media.txt.
-edge-tts>=6.1.12                  # Online fallback TTS (network required)
 piper-tts>=1.4.2                  # Local TTS engine; voice model downloaded separately
 faster-whisper>=1.0.0             # Whisper STT; weights download on first transcription
-nvidia-riva-client>=2.25.0        # Optional NVIDIA cloud TTS (requires API credentials)
 SpeechRecognition>=3.10.0         # Optional microphone listen tool
 pyttsx3>=2.90                     # Optional local TTS fallback
 opencv-python>=4.9.0              # Webcam capture and frame operations
