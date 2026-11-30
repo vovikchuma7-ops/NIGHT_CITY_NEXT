@@ -148,7 +148,7 @@ class JarvisWS {
         const isCritic =
           String(m.agent || "").toLowerCase() === "critic" ||
           String(m.payload?.agent || "").toLowerCase() === "critic" ||
-          /\\bCRITIC\\s*\\((?:pass|needs_work|unavailable|unclear)\\)\\s*:/i.test(criticText) ||
+          /\bCRITIC\s*\((?:pass|needs_work|unavailable|unclear)\)\s*:/i.test(criticText) ||
           /^CRITIC\\b/i.test(criticText);
         if (!m.suppress_chat && !isCritic) {
           st.pushChat({ id: nextId(), role: "info", text: m.text, ts: Date.now() });
