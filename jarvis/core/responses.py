@@ -43,7 +43,7 @@ def core_reply(user_text: str, cfg: Config) -> str | None:
         re.search(r"^\s*(?:hey|hello|hi|sup|yo)\b", text, re.IGNORECASE)
         and len(text) <= 48
     ):
-        return "На связи. Локальные системы готовы. Чем займёмся?"
+        return "На связи. Чем займёмся?"
 
     if _IDENTITY_RE.search(text):
         return (
