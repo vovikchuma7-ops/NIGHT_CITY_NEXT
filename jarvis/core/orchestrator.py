@@ -1390,10 +1390,18 @@ class Orchestrator:
             yield Event(EventKind.DONE)
             return
 
-        # Deterministic intent routing — high-confidence search / FS /
-        # browser / agent intents fire here BEFORE the LLM ever sees them.
-        # This is what prevents the regression where "populate latest news
-        # on X" gets answered by `browser_open` instead of `web_search`.
+        # Multi-step requests take priority over single-intent shortcuts.
+        # Otherwise a keyword such as "search" inside a numbered research
+        # assignment can swallow the rest of the user's requirements.
+        if self._should_use_hybrid(user_text):
+            hybrid_handled = False
+            async for event in self._handle_hybrid_message(user_text, attachments):
+                hybrid_handled = True
+                yield event
+            if hybrid_handled:
+                return
+
+        # Deterministic intent routing is reserved for single-action requests.
         intent = classify_intent(user_text)
         if intent is not None:
             yield Event(
@@ -1403,17 +1411,6 @@ class Orchestrator:
             async for ev in self._handle_intent(intent):
                 yield ev
             return
-
-        # HYBRID orchestration is reserved for clearly multi-step natural-language
-        # tasks. Deterministic intents and manually selected agent modes retain
-        # their established execution paths.
-        if self._should_use_hybrid(user_text):
-            hybrid_handled = False
-            async for event in self._handle_hybrid_message(user_text, attachments):
-                hybrid_handled = True
-                yield event
-            if hybrid_handled:
-                return
 
         # Fold older turns into a rolling summary once history grows long, so
         # deep sessions don't blow the context window. Gated + best-effort.
@@ -1710,12 +1707,28 @@ class Orchestrator:
             yield ev
 
         final = intent.final_prefix
-        if result_text and intent.name not in {"web_search", "image_search", "video_search", "memory_galaxy", "webcam_see", "open_inline", "image_generate", "text_to_3d", "image_to_3d"}:
-            # For media intents the result is already rendered as a card in
-            # the Media Bay — appending a wall of text below it is noise.
-            # For everything else the result IS the substance.
-            final = f"{final}\n{result_text}"
-        yield await self._emit_critic_review(intent.raw_match or intent.name, final)
+        if intent.name == "web_search":
+            # Keep the visible chat concise, but give CRITIC the actual search
+            # evidence. A successful tool invocation alone is not proof that
+            # useful results were returned.
+            if result_text and re.search(r"(?i)^Found\\s+\\d+\\s+results?\\b", result_text):
+                final = f"{final} Found results are available in the Media Bay."
+            else:
+                final = "Интернет-поиск не подтверждён: инструмент не вернул проверяемые результаты."
+        elif result_text and intent.name not in {"image_search", "video_search", "memory_galaxy", "webcam_see", "open_inline", "image_generate", "text_to_3d", "image_to_3d"}:
+            final = f"{final}\\n{result_text}"
+        audit = {
+            "response_source": "deterministic intent tool",
+            "tool": tc.name,
+            "tool_result": result_text[:6000],
+            "tool_result_present": bool(result_text.strip()),
+            "success_summary_present": bool(re.search(r"(?i)^Found\\s+\\d+\\s+results?\\b", result_text)),
+        }
+        critic = await self._emit_critic_review(intent.raw_match or intent.name, final, audit)
+        if intent.name == "web_search" and not audit["success_summary_present"]:
+            critic.payload.update(status="needs_work", review="VERDICT: NEEDS_WORK\\nWeb search returned no verifiable result list.")
+            critic.text = f"CRITIC (needs_work): {critic.payload['review']}"
+        yield critic
         self._history.append({"role": "assistant", "content": final})
         self.memory.append_message("assistant", final)
         yield Event(EventKind.ASSISTANT, text=final)
