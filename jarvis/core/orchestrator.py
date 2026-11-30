@@ -156,9 +156,9 @@ class Orchestrator:
                     ]
                     agent_context = (
                         "Registered NIGHT CITY agents (live runtime registry; "
-                        "these are role/persona agents, not separate model servers):\\n"
-                        + "\\n".join(roster)
-                        + "\\nWhen asked about agents, explain these registered roles "
+                        "these are role/persona agents, not separate model servers):\n"
+                        + "\n".join(roster)
+                        + "\nWhen asked about agents, explain these registered roles "
                         "using this list. Do not claim that agents do not exist, and do "
                         "not substitute unrelated JARVIS tools or memory functions."
                     )
@@ -167,16 +167,16 @@ class Orchestrator:
                         "Registered NIGHT CITY agents: the live registry is available "
                         "and currently contains no enabled agents. Do not invent roles."
                     )
-                persona = "\\n\\n".join([persona, agent_context])
+                persona = "\n\n".join([persona, agent_context])
             except Exception:  # noqa: BLE001
                 log.exception("could not read live agent registry for system prompt")
-                persona = "\\n\\n".join([
+                persona = "\n\n".join([
                     persona,
                     "The live agent registry could not be read for this turn. "
                     "Do not guess which agents are registered.",
                 ])
         else:
-            persona = "\\n\\n".join([
+            persona = "\n\n".join([
                 persona,
                 "The live agent registry is unavailable in this runtime context. "
                 "Do not guess or claim a specific agent roster.",
