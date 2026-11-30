@@ -74,6 +74,8 @@ $PiperCheck = & $Python -c "import piper; print('available')" 2>$null
 Show-Result "Piper Python package" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "available" } else { "not installed" })
 $WhisperCheck = & $Python -c "import faster_whisper; print('available')" 2>$null
 Show-Result "Whisper Python package" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "available" } else { "not installed" })
+$MicCheck = & $Python -c "import pyaudio; print('available')" 2>$null
+Show-Result "PyAudio microphone backend" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -eq 0) { "available" } else { "not installed" })
 
 # Check the built frontend.
 Show-Result "Built frontend" (Test-Path (Join-Path $Root "web\dist\index.html")) "web\dist\index.html"
