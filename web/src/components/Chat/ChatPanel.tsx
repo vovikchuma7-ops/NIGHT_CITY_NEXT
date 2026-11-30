@@ -15,6 +15,8 @@ import { useStore, type ChatAttachment, type ChatEntry } from "../../lib/store";
 
 export default function ChatPanel() {
   const chat = useStore((s) => s.chat);
+  // Hide old CRITIC traces already persisted by earlier frontend builds.
+  const visibleChat = chat.filter((entry) => !(entry.role === "info" && isCriticTrace(entry.text)));
   const scrollRef  = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bottomRef  = useRef<HTMLDivElement>(null);
@@ -62,11 +64,11 @@ export default function ChatPanel() {
             "linear-gradient(180deg, rgba(125,211,252,0.025) 0%, rgba(3,7,15,0) 30%)",
         }}
       >
-        {chat.length === 0 ? (
+        {visibleChat.length === 0 ? (
           <EmptyState />
         ) : (
           <div ref={contentRef} className="space-y-2">
-            {chat.map((m) => <Line key={m.id} entry={m} />)}
+            {visibleChat.map((m) => <Line key={m.id} entry={m} />)}
             <div ref={bottomRef} />
           </div>
         )}
@@ -87,6 +89,11 @@ function Header() {
       <div className="absolute bottom-0 left-3 right-3 glass-divider" />
     </div>
   );
+}
+
+function isCriticTrace(value: string): boolean {
+  const normalized = String(value || "").trim().replace(/^[\\s>*_`#\\\\]+/, "");
+  return /^CRITIC\\b/i.test(normalized);
 }
 
 function EmptyState() {
