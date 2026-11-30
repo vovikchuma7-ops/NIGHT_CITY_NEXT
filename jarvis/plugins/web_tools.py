@@ -90,6 +90,14 @@ def register(registry):
                     item for item in items
                     if _is_host_or_subdomain(item.get("url", ""), "ollama.com")
                 ]
+                # Search providers sometimes return unrelated lexical matches
+                # even for a site-restricted query. Retry the independent Bing
+                # parser before declaring that no official result was found.
+                if not items and provider == "duckduckgo":
+                    items = [
+                        item for item in await _bing_text(effective_query, max_results)
+                        if _is_host_or_subdomain(item.get("url", ""), "ollama.com")
+                    ]
         except Exception as e:  # noqa: BLE001
             return f"web search failed ({provider}): {e}"
         if not items:
