@@ -95,11 +95,16 @@ def create_app(
                     log.info("✓ FLUX preloaded")
             except Exception as e:  # noqa: BLE001
                 log.warning("FLUX preload failed: %s", e)
-            try:
-                await loop.run_in_executor(None, routes._get_whisper_model)
-                log.info("✓ Whisper preloaded")
-            except Exception as e:  # noqa: BLE001
-                log.warning("Whisper preload failed: %s", e)
+            # Whisper weights are large and can consume substantial RAM/VRAM.
+            # Keep STT lazy by default; the first /api/stt request loads it.
+            # Users who prefer faster first transcription can opt in via
+            # voice.preload_stt: true.
+            if cfg.voice.preload_stt:
+                try:
+                    await loop.run_in_executor(None, routes._get_whisper_model)
+                    log.info("✓ Whisper preloaded (voice.preload_stt=true)")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Whisper preload failed: %s", e)
             try:
                 if routes._should_try_piper(cfg):
                     await loop.run_in_executor(None, routes._synthesize_with_piper, "ready", cfg)

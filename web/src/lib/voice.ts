@@ -14,19 +14,14 @@ function configuredWakeWord(): string {
 // --- TTS ---
 const SYNTH = typeof window !== "undefined" ? window.speechSynthesis : null;
 
-const JARVIS_VOICE_MATCHERS = [
-  /microsoft ryan.*(?:online|natural)|ryan.*(?:online|natural)/i,
-  /en-GB-Ryan/i,
-  /microsoft george/i,
-  /google uk english male/i,
-  /\bDaniel\b/i,
-  /\bOliver\b/i,
-  /\bGeorge\b/i,
-  /\bArthur\b/i,
-  /\bRyan\b/i,
+const NIGHT_CITY_VOICE_MATCHERS = [
+  /ru-RU-Svetlana/i,
+  /ru-RU-Dariya/i,
+  /ru-RU-Ekaterina/i,
+  /ru-RU-Irina/i,
+  /microsoft.*russian.*female/i,
 ];
 
-const LOWER_CONFIDENCE_VOICES = /female|hazel|susan|sonia|libby|zira|aria|jenny/i;
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
 let activeAudio: HTMLAudioElement | null = null;
@@ -63,20 +58,20 @@ let streamGeneration = 0;   // bumped on cancel — stale fetches compare this
 let activeGeneration = 0;   // the generation that owns the currently-playing clip
 function voiceScore(voice: SpeechSynthesisVoice): number {
   const label = `${voice.name} ${voice.lang}`;
-  const matcherIndex = JARVIS_VOICE_MATCHERS.findIndex((re) => re.test(label));
-  let score = matcherIndex >= 0 ? 120 - matcherIndex * 10 : 0;
-  if (/en-GB/i.test(label)) score += 35;
+  const matcherIndex = NIGHT_CITY_VOICE_MATCHERS.findIndex((re) => re.test(label));
+  let score = matcherIndex >= 0 ? 140 - matcherIndex * 10 : 0;
+  if (/ru-RU/i.test(label)) score += 45;
   if (/(?:natural|online|neural)/i.test(label)) score += 25;
-  if (LOWER_CONFIDENCE_VOICES.test(label)) score -= 20;
-  if (/^en/i.test(voice.lang)) score += 5;
+  if (/female/i.test(label)) score += 20;
+  if (/male/i.test(label) && !/female/i.test(label)) score -= 20;
+  if (/^ru/i.test(voice.lang)) score += 10;
   return score;
 }
 
 function voiceTier(voice: SpeechSynthesisVoice | null): VoiceProfile["tier"] {
   if (!voice) return "offline";
   const label = `${voice.name} ${voice.lang}`;
-  if (/ryan|george|daniel|oliver|arthur|google uk english male/i.test(label)) return "cinematic";
-  if (/en-GB|UK English|British/i.test(label)) return "british";
+  if (/ru-RU|Svetlana|Dariya|Ekaterina|Irina/i.test(label)) return "fallback";
   return "fallback";
 }
 
@@ -97,8 +92,7 @@ function pickVoice(): SpeechSynthesisVoice | null {
   const voices = SYNTH.getVoices();
   const ranked = [...voices].sort((a, b) => voiceScore(b) - voiceScore(a));
   const prefer = ranked.find((v) => voiceScore(v) > 0)
-              || voices.find((v) => v.lang === "en-GB")
-              || voices.find((v) => v.lang.startsWith("en"))
+              || voices.find((v) => v.lang.toLowerCase().startsWith("ru"))
               || voices[0]
               || null;
   cachedVoice = prefer ?? null;
@@ -127,9 +121,9 @@ async function refreshServerVoiceProfile(): Promise<void> {
     const status = await resp.json();
     if (status?.available) {
       useStore.getState().setVoiceProfile({
-        name: status.label || "Microsoft Ryan Neural",
-        lang: status.lang || "en-GB",
-        tier: "cinematic",
+        name: status.label || "Russian female voice",
+        lang: status.lang || "ru-RU",
+        tier: "fallback",
       });
     }
   } catch {
@@ -179,11 +173,6 @@ async function speakWithServerTts(clean: string): Promise<boolean> {
     activeAudio = new Audio(activeAudioUrl);
     activeAudio.onplay = () => {
       console.log("[TTS] playing audio");
-      useStore.getState().setVoiceProfile({
-        name: "Microsoft Ryan Neural",
-        lang: "en-GB",
-        tier: "cinematic",
-      });
       useStore.getState().setOrb("speaking");
       mic.onTtsStart();
     };
@@ -260,7 +249,7 @@ export function streamSpeak(id: string, fullText: string, isFinal: boolean): voi
   let consumed = 0;
   while ((m = re.exec(unseen)) !== null) {
     const seg = m[0].trim();
-    if (seg.length >= 3 && /[a-z0-9]/i.test(seg)) {
+    if (seg.length >= 3 && /[\p{L}\p{N}]/u.test(seg)) {
       console.log("[TTS:stream] SENTENCE detected (%d chars): \"%s\"", seg.length, seg.slice(0, 60));
       void fetchAndEnqueue(seg);
     }
@@ -270,7 +259,7 @@ export function streamSpeak(id: string, fullText: string, isFinal: boolean): voi
 
   if (isFinal) {
     const tail = clean.slice(streamState.spokenChars).trim();
-    if (tail.length >= 2 && /[a-z0-9]/i.test(tail)) {
+    if (tail.length >= 2 && /[\p{L}\p{N}]/u.test(tail)) {
       console.log("[TTS:stream] FINAL flush tail (%d chars): \"%s\"", tail.length, tail.slice(0, 60));
       void fetchAndEnqueue(tail);
       streamState.spokenChars = clean.length;
@@ -452,9 +441,9 @@ function speakWithBrowserTts(clean: string): void {
   const u = new SpeechSynthesisUtterance(clean);
   const v = pickVoice();
   if (v) u.voice = v;
-  u.lang = v?.lang || "en-GB";
+  u.lang = v?.lang || "ru-RU";
   u.rate = 0.94;
-  u.pitch = 0.82;
+  u.pitch = 1.0;
   u.volume = 1.0;
   u.onstart = () => {
     useStore.getState().setOrb("speaking");
@@ -471,6 +460,10 @@ export function stopSpeaking() {
   stopServerAudio();
   cancelStreamingTts();
   SYNTH?.cancel();
+  if (useStore.getState().orbState === "speaking") {
+    useStore.getState().setOrb("idle");
+  }
+  mic.onTtsEnd();
 }
 
 // --- STT (Server-side via MediaRecorder + /api/stt) ---
@@ -501,22 +494,22 @@ const BARGE_IN_MULTIPLIER = 3.2;       // voice must exceed baseline * this
 const BARGE_IN_FLOOR      = 0.12;      // and clear this absolute level
 const BARGE_IN_SUSTAIN_MS = 220;       // for this long, continuously
 // Stop words that cut TTS when heard during a cancel-probe.
-const CANCEL_RE = /\b(?:cancel|nevermind|never\s*mind|shut\s*up|stop(?:\s+(?:talking|speaking))?|be\s+quiet|quiet|enough|hush)\b/i;
+const CANCEL_RE = /(?:^|[^\p{L}\p{N}_])(?:cancel|nevermind|never\s*mind|shut\s*up|stop(?:\s+(?:talking|speaking))?|be\s+quiet|quiet|enough|hush|отмена|отмени|стоп|хватит|замолчи|перестань(?:\s+(?:говорить|озвучивать))?)(?=$|[^\p{L}\p{N}_])/iu;
 const CANCEL_PROBE_MS = 1600;          // how long to listen for the stop word
 
 // Whisper hallucinations to suppress (mirror of server filter).
-const HALLUCINATION_RE = /^\s*(?:thanks?[\s,.!?]*(?:for\s+watching|for\s+listening)?[\s,.!?]*(?:everyone|guys|all)?[\s,.!?]*|thank\s+you[\s,.!?]*(?:for\s+watching|for\s+listening|so\s+much)?[\s,.!?]*|(?:please\s+)?(?:like\s*(?:and\s+)?)?subscribe[\s,.!?]*(?:to\s+my\s+channel)?[\s,.!?]*|bye(?:\s*bye)?[\s,.!?]*|goodbye[\s,.!?]*|(?:see|catch)\s+you\s+(?:later|next\s+time)[\s,.!?]*|you[\s,.!?]*|[.!?,…\s♪♫]+)\s*$/i;
+const HALLUCINATION_RE = /^\s*(?:thanks?[\s,.!?]*(?:for\s+watching|for\s+listening)?[\s,.!?]*(?:everyone|guys|all)?[\s,.!?]*|thank\s+you[\s,.!?]*(?:for\s+watching|for\s+listening|so\s+much)?[\s,.!?]*|(?:please\s+)?(?:like\s*(?:and\s+)?)?subscribe[\s,.!?]*(?:to\s+my\s+channel)?[\s,.!?]*|bye(?:\s*bye)?[\s,.!?]*|goodbye[\s,.!?]*|(?:see|catch)\s+you\s+(?:later|next\s+time)[\s,.!?]*|спасибо\s+за\s+(?:просмотр|прослушивание)[\s,.!?]*|(?:пожалуйста\s+)?подписывайтесь\s+на\s+канал[\s,.!?]*|you[\s,.!?]*|[.!?,…\s♪♫]+)\s*$/iu;
 // Non-lexical interjections / vocal noise (throat-clears, "oh", "uh", "hmm").
 // In the armed follow-up window these would otherwise auto-submit as a chat
 // and cancel any in-flight task. Drop them — they carry no command.
-const FILLER_RE = /^\s*(?:oh+|uh+|um+|hmm+|hm|ah+|aha|eh+|mm+|er+|huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my|yeah|yep|nope|hu)[\s,.!?…]*$/i;
+const FILLER_RE = /^\s*(?:uh+|um+|hmm+|hm|er+|эм+|хм+|мм+|м-м)[\s,.!?…]*$/iu;
 const FOLLOWUP_WAKE_MS  = 10_000;
 const FOLLOWUP_REPLY_MS = 20_000;
 // VAD often chops one spoken sentence into 2+ STT clips on short pauses.
 // Buffer submissions this long and join consecutive clips into ONE chat, so a
 // mid-sentence pause doesn't fire twice (the 2nd request cancelling the 1st).
 const STT_COALESCE_MS = 800;
-const SLEEP_PHRASES = /\b(?:stop listening|go to sleep|jarvis stop|sleep mode|nevermind|never mind|that's all|that is all)\b/i;
+const SLEEP_PHRASES = /(?:^|[^\p{L}\p{N}_])(?:stop listening|go to sleep|jarvis stop|sleep mode|nevermind|never mind|that's all|that is all|перестань слушать|прекрати слушать|не слушай|режим сна|спящий режим|выключи микрофон)(?=$|[^\p{L}\p{N}_])/iu;
 
 export class JarvisMic {
   private analyser: AnalyserNode | null = null;

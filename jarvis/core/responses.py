@@ -19,8 +19,8 @@ _IDENTITY_RE = re.compile(
     re.IGNORECASE,
 )
 _MODEL_RE = re.compile(
-    r"\b(?:which|what)\s+model\b|\bmodel\s+are\s+you\b|\busing\s+model\b|"
-    r"(какая\s+(?:у\s+тебя\s+)?модель|назови\s+свою\s+модель)",
+    r"\b(?:which|what)\s+(?:language\s+)?model\b|\bmodel\s+are\s+you\b|\busing\s+model\b|"
+    r"(какая\s+(?:у\s+тебя\s+)?(?:языковая\s+)?модель|назови\s+свою\s+модель)",
     re.IGNORECASE,
 )
 _CYBER_ABUSE_RE = re.compile(
@@ -43,13 +43,15 @@ def core_reply(user_text: str, cfg: Config) -> str | None:
         re.search(r"^\s*(?:hey|hello|hi|sup|yo)\b", text, re.IGNORECASE)
         and len(text) <= 48
     ):
-        return "На связи. Локальные системы готовы. Чем займёмся?"
+        return "На связи. Чем займёмся?"
 
     if _IDENTITY_RE.search(text):
         return (
             f"Я — {cfg.A.name}, локальный ИИ-ассистент. "
-            f"Сейчас запущена модель {cfg.model.model} через адаптер "
+            f"Для диалога настроена модель {cfg.model.model} через адаптер "
             f"{cfg.model.provider} ({cfg.model.endpoint}). "
+            "Эти настройки показывают выбранную модель и адрес, но сами по себе "
+            "не являются отдельной проверкой доступности модельного сервера. "
             "Я могу использовать только те инструменты и роли, которые "
             "действительно зарегистрированы и доступны в этой сборке. "
             "Если для задачи нужен инструмент, которого нет или который "
@@ -58,8 +60,9 @@ def core_reply(user_text: str, cfg: Config) -> str | None:
 
     if _MODEL_RE.search(text):
         return (
-            f"Запущена модель `{cfg.model.model}` через адаптер "
-            f"`{cfg.model.provider}` по адресу `{cfg.model.endpoint}`."
+            f"В конфигурации NIGHT CITY указана модель `{cfg.model.model}` "
+            f"через адаптер `{cfg.model.provider}` по адресу `{cfg.model.endpoint}`. "
+            "Это не подтверждает доступность сервера без отдельной проверки."
         )
 
     if _OS_RE.search(text):

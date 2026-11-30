@@ -6,6 +6,7 @@ and the event stream consumed by the UI.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import re
 import time
@@ -28,6 +29,7 @@ from .hooks import HookRegistry
 from .intent_router import IntentMatch, classify as classify_intent, classify_multi
 from .logger import ActionLog
 from .memory import Memory
+from .model_capabilities import model_supports_vision
 from .permissions import (
     Decision,
     Permission,
@@ -140,6 +142,47 @@ class Orchestrator:
             f"permission_mode={self.cfg.permissions.mode}."
         )
         persona = "\n\n".join([persona, runtime])
+
+        # Make the live agent registry visible to the main assistant on every
+        # turn. The registry is authoritative: enabled agents are listed with
+        # their actual descriptions; unavailable registry data is never guessed.
+        agents = getattr(self, "agents", None)
+        if agents is not None and callable(getattr(agents, "list", None)):
+            try:
+                registered_agents = agents.list()
+                if registered_agents:
+                    roster = [
+                        f"- {agent.name}: {agent.description}"
+                        for agent in registered_agents
+                    ]
+                    agent_context = (
+                        "Registered NIGHT CITY agents (live runtime registry; "
+                        "these are role/persona agents, not separate model servers):\n"
+                        + "\n".join(roster)
+                        + "\nWhen asked about agents, explain these registered roles "
+                        "using this list. Do not claim that agents do not exist, and do "
+                        "not substitute unrelated JARVIS tools or memory functions."
+                    )
+                else:
+                    agent_context = (
+                        "Registered NIGHT CITY agents: the live registry is available "
+                        "and currently contains no enabled agents. Do not invent roles."
+                    )
+                persona = "\n\n".join([persona, agent_context])
+            except Exception:  # noqa: BLE001
+                log.exception("could not read live agent registry for system prompt")
+                persona = "\n\n".join([
+                    persona,
+                    "The live agent registry could not be read for this turn. "
+                    "Do not guess which agents are registered.",
+                ])
+        else:
+            persona = "\n\n".join([
+                persona,
+                "The live agent registry is unavailable in this runtime context. "
+                "Do not guess or claim a specific agent roster.",
+            ])
+
         if self._active_agent and self._active_agent.system_prompt:
             persona = "\n\n".join(
                 [
@@ -423,12 +466,53 @@ class Orchestrator:
         """Review answer and execution evidence; CRITIC is strictly tool-free."""
         if not final_text.strip():
             return "unavailable: empty answer"
-        context = audit_context or {}
+        # Include authoritative backend configuration separately from the tool
+        # audit. An empty tool audit is normal for ordinary conversational turns;
+        # it is not evidence that the configured model endpoint is unavailable.
+        context = dict(audit_context or {})
+        # Tests and lightweight orchestrator integrations may construct an
+        # instance without the full application config/registry. Report only
+        # fields that are actually available; CRITIC must remain fail-safe.
+        cfg = getattr(self, "cfg", None)
+        model_cfg = getattr(cfg, "model", None)
+        registry = getattr(self, "registry", None)
+        agents = getattr(self, "agents", None)
+        runtime_configuration = {
+            "evidence_scope": (
+                "Backend configuration and registrations only; this does not by itself "
+                "prove external endpoint reachability or a live inference health check."
+            ),
+        }
+        if model_cfg is not None:
+            for key in ("provider", "model", "endpoint"):
+                value = getattr(model_cfg, key, None)
+                if value is not None:
+                    runtime_configuration[key] = value
+        if registry is not None and callable(getattr(registry, "all_tools", None)):
+            try:
+                runtime_configuration["registered_tools"] = len(registry.all_tools())
+            except Exception:  # noqa: BLE001
+                pass
+        if agents is not None and callable(getattr(agents, "names", None)):
+            try:
+                runtime_configuration["registered_agents"] = agents.names()
+            except Exception:  # noqa: BLE001
+                pass
+        context["runtime_configuration"] = runtime_configuration
         messages = [
             {"role": "system", "content": self._critic_agent.system_prompt + "\n\n"
              "You are an independent reviewer, not an executor. You have no tools. "
              "Review the answer against the request and supplied execution evidence. "
              "Never infer tool execution from an agent's prose. "
+             "CRITICAL AUDIT RULES: An empty execution audit means no tool was invoked; "
+             "it does NOT mean the model/server is unavailable or that the answer is false. "
+             "Ordinary greetings, identity questions, and simple informational chat do not "
+             "require tool execution. Do not penalize the assistant for not calling a tool "
+             "unless the user explicitly requested an action or verification that requires it. "
+             "Use runtime_configuration only as evidence of configured provider/model/endpoint "
+             "and registered capabilities, never as proof of live network reachability. "
+             "Only raise a finding when there is a concrete contradiction, unsupported claim "
+             "beyond the supplied evidence scope, or unmet user requirement. "
              "Return first line exactly VERDICT: PASS or VERDICT: NEEDS_WORK, "
              "then at most three concise evidence-based findings."},
             {"role": "user", "content": (
@@ -498,14 +582,96 @@ class Orchestrator:
             text, flags=re.IGNORECASE)
         return len(cues) >= 1 or len(set(v.casefold() for v in verbs)) >= 3
 
+    def _agent_roster_reply(self, user_text: str) -> str | None:
+        """Answer explicit agent-roster questions from the live registry, not model recall."""
+        text = (user_text or "").strip()
+        if not re.search(r"\b(?:agents?|агент\w*)\b", text, re.IGNORECASE):
+            return None
+        if not re.search(
+            r"\b(?:what|which|list|describe|explain|registered|available)\b|"
+            r"\b(?:какие|список|перечисли|объясни|расскажи|зарегистрирован\w*|"
+            r"доступн\w*|за\s+что\s+отвеча\w*)\b",
+            text, re.IGNORECASE,
+        ):
+            return None
+        agents = getattr(self, "agents", None)
+        if agents is None or not callable(getattr(agents, "list", None)):
+            return "Реестр агентов недоступен в текущем запуске. Не буду придумывать список."
+        try:
+            registered = agents.list()
+        except Exception:  # noqa: BLE001
+            log.exception("could not read agent registry for deterministic roster reply")
+            return "Не удалось прочитать реестр агентов. Проверь журнал запуска NIGHT CITY."
+        if not registered:
+            return "В текущем запуске NIGHT CITY нет зарегистрированных агентов."
+        registry = getattr(self, "registry", None)
+        try:
+            available_tools = {
+                tool.name for tool in registry.all_tools()
+            } if registry is not None else set()
+        except Exception:  # noqa: BLE001
+            available_tools = set()
+
+        role_descriptions = {
+            "manager": "координирует работу специализированных агентов и формирует план выполнения",
+            "planner": "разбивает сложный запрос на понятные последовательные шаги",
+            "executor": "выполняет утверждённые шаги плана с помощью разрешённых инструментов",
+            "research": "ищет и проверяет информацию в интернете, работает с источниками и заметками",
+            "code": "читает, пишет, исправляет и запускает код, проверяет результат",
+            "file": "читает, создаёт и организует файлы в разрешённых каталогах",
+            "system": "проверяет состояние Windows, процессы, системные ресурсы и параметры",
+            "memory": "ищет и сохраняет факты, заметки, предпочтения и сведения в локальной памяти",
+            "vision": "работает со снимками экрана и OCR; анализ изображений требует подключённой мультимодальной модели",
+            "voice": "обрабатывает голосовой ввод и озвучивание при наличии микрофона и STT/TTS",
+            "critic": "независимо проверяет ответы, выполнение задач и подтверждения результата",
+        }
+        lines = [
+            f"В реестре NIGHT CITY зарегистрировано ролей: {len(registered)}.",
+            "Это роли одного оркестратора, а не отдельные запущенные модели. "
+            "Они используют текущую настроенную LLM и получают разные инструкции и права.",
+        ]
+        for agent in registered:
+            description = role_descriptions.get(
+                agent.name, (getattr(agent, "description", "") or "").strip()
+            )
+            allowlist = getattr(agent, "tool_allowlist", None)
+            if allowlist is None:
+                access = "доступ ко всем зарегистрированным инструментам"
+            elif not allowlist:
+                access = "аналитическая роль без прямого вызова инструментов"
+            else:
+                usable = sorted(set(allowlist) & available_tools)
+                access = (
+                    "доступные инструменты: " + ", ".join(usable)
+                    if usable else
+                    "роль зарегистрирована, но её инструменты сейчас не подключены"
+                )
+            lines.append(f"- **{agent.name}** — {description} ({access}).")
+        lines.append(
+            "Наличие роли в реестре не означает, что все её дополнительные устройства "
+            "или плагины (например, микрофон, камера или браузер) доступны: это зависит "
+            "от подключённых инструментов и настроек."
+        )
+        return "\n".join(lines)
+
     def _hybrid_specialists(self) -> list[str]:
-        """Return enabled specialist roles with explicit tool policies."""
+        """Return enabled specialist roles that have at least one live allowed tool."""
         if self.agents is None:
             return []
         allowed = {"code", "file", "research", "system", "memory", "vision", "voice"}
+        try:
+            available_tools = {tool.name for tool in self.registry.all_tools()}
+        except Exception:  # noqa: BLE001
+            log.exception("could not inspect registered tools for hybrid specialist selection")
+            return []
         result = []
         for agent in self.agents.list():
-            if agent.name in allowed and agent.tool_allowlist:
+            allowlist = getattr(agent, "tool_allowlist", None)
+            has_live_tools = (
+                bool(available_tools) if allowlist is None
+                else any(tool_name in available_tools for tool_name in allowlist)
+            )
+            if agent.name in allowed and has_live_tools:
                 result.append(agent.name)
         return result
 
@@ -795,6 +961,72 @@ class Orchestrator:
         # Capture durable self-disclosure ("my name is…", "I prefer…") into
         # long-term semantic memory. Gated + best-effort.
         await self._auto_remember(user_text)
+
+        image_attachments = [
+            item for item in (attachments or [])
+            if (
+                item.get("type") == "image"
+                or str(item.get("data_url", "")).lower().startswith("data:image/")
+            )
+        ]
+        model_cfg = getattr(getattr(self, "cfg", None), "model", None)
+        configured_model = str(getattr(model_cfg, "model", "") or "")
+        if image_attachments and not model_supports_vision(configured_model):
+            answer = (
+                f"Текущая модель «{configured_model or 'не указана'}» не распознана "
+                "как мультимодальная, поэтому я не могу надёжно анализировать это изображение. "
+                "Не буду угадывать, что на нём находится. Для локального анализа установите "
+                "Qwen3-VL 4B: запустите install-qwen3-vl.bat, подтвердите загрузку модели "
+                "(около 3,3 ГБ) и переключение конфигурации, затем перезапустите NIGHT CITY."
+            )
+            audit = {
+                "response_source": "model capability guard",
+                "configured_model": configured_model,
+                "vision_supported": False,
+                "image_attachments": len(image_attachments),
+            }
+            yield await self._emit_critic_review(user_text, answer, audit)
+            self._history.append({"role": "assistant", "content": answer})
+            self.memory.append_message("assistant", answer)
+            yield Event(EventKind.ASSISTANT, text=answer)
+            yield Event(EventKind.DONE)
+            return
+
+        # Agent inventory is deterministic runtime data. Answer explicit
+        # roster questions directly so a small local model cannot hallucinate
+        # that registered roles or tools do not exist.
+        agent_roster = self._agent_roster_reply(user_text)
+        if agent_roster:
+            try:
+                live_tool_names = {tool.name for tool in self.registry.all_tools()}
+            except Exception:  # noqa: BLE001
+                log.exception("could not inspect live tools for agent roster audit")
+                live_tool_names = set()
+            try:
+                audit_agents = self.agents.list() if self.agents is not None else []
+            except Exception:  # noqa: BLE001
+                log.exception("could not read agent registry for CRITIC audit")
+                audit_agents = []
+            audit = {
+                "registered_agents": [
+                    {
+                        "name": agent.name,
+                        "description": agent.description,
+                        "available_tools": sorted(
+                            live_tool_names if agent.tool_allowlist is None
+                            else set(agent.tool_allowlist) & live_tool_names
+                        ),
+                    }
+                    for agent in audit_agents
+                ],
+                "response_source": "live AgentRegistry and PluginRegistry",
+            }
+            yield await self._emit_critic_review(user_text, agent_roster, audit)
+            self._history.append({"role": "assistant", "content": agent_roster})
+            self.memory.append_message("assistant", agent_roster)
+            yield Event(EventKind.ASSISTANT, text=agent_roster)
+            yield Event(EventKind.DONE)
+            return
 
         immediate = core_reply(user_text, self.cfg)
         if immediate:
@@ -1289,9 +1521,13 @@ class Orchestrator:
             # PRE hooks are trusted extensions, but their output is not: if a
             # hook changes arguments, re-run policy evaluation on the exact
             # operation that will execute.
-            args_after_pre = await self.hooks.run_pre(tool.name, dict(tool_args))
+            args_after_pre = await self.hooks.run_pre(tool.name, copy.deepcopy(tool_args))
             if not isinstance(args_after_pre, dict):
                 raise PermissionError("pre-hook returned invalid tool arguments")
+            # PRE hooks are trusted extensions, but their output must still
+            # satisfy the same handler contract as model-supplied arguments.
+            # Revalidate before preview, policy evaluation, and invocation.
+            args_after_pre = tool.validate_args(args_after_pre)
             if args_after_pre != tool_args:
                 post_preview = tool.preview(args_after_pre)
                 post_req = PermissionRequest(
@@ -1440,7 +1676,7 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
         "run_shell", "run_powershell", "run_python", "run_python_file",
         "run_node", "code_debug_loop", "pip_install", "npm_install",
     }:
-        match = re.search(r"(?im)^\\s*returncode\\s*:\\s*(-?\\d+)\\s*$", result)
+        match = re.search(r"(?im)^\s*returncode\s*:\s*(-?\d+)\s*$", result)
         if not match or int(match.group(1)) != 0:
             return "failure"
 

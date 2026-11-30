@@ -5,16 +5,17 @@ export function normalizeWakeWord(value?: string): string {
   return value?.trim().replace(/\s+/g, " ") || DEFAULT_WAKE_WORD;
 }
 
-function isDefaultWakeWord(value: string): boolean {
-  return normalizeWakeWord(value).toLowerCase() === DEFAULT_WAKE_WORD.toLowerCase();
+function isLegacyJarvisWakeWord(value: string): boolean {
+  return normalizeWakeWord(value).toLowerCase() === "hey jarvis";
 }
 
 function customWakePattern(value: string, leadingOnly = false): RegExp {
   const phrase = normalizeWakeWord(value);
-  // STT can insert commas or sentence punctuation between spoken words.
-  // Escape each configured token first so its own punctuation stays literal.
-  const escaped = phrase.split(/\s+/)
-    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  // Treat punctuation between configured words as transcript separators,
+  // while keeping punctuation inside a token (for example Assistant+) literal.
+  const escaped = phrase.split(/[\s,.:!?;，。！？、：；…—–-]+/)
+    .filter(Boolean)
+    .map((token) => token.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"))
     .join("[\\s,.:!?;，。！？、：；…—–-]+");
   // Chinese/Japanese transcripts may join the wake phrase and command.
   // Other phrases need word boundaries to avoid matching inside words.
@@ -29,7 +30,9 @@ function customWakePattern(value: string, leadingOnly = false): RegExp {
   );
 }
 
-// --- Fuzzy wake-word detection ----------------------------------------------
+// --- Legacy JARVIS fuzzy wake-word detection --------------------------------
+// Enabled only when the user explicitly configures "Hey JARVIS". The NIGHT
+// CITY default uses its exact configured phrase instead of waking on JARVIS.
 // Whisper often mishears "jarvis" as jorvis / jervis / jurvis / charvis /
 // jarvus / javis / jarvises / yarvis / harvis ... We accept any token that
 // is close enough by either:
@@ -70,7 +73,7 @@ function isJarvisLike(token: string): boolean {
 }
 
 export function detectWake(text: string, wakeWord = DEFAULT_WAKE_WORD): boolean {
-  if (!isDefaultWakeWord(wakeWord)) return customWakePattern(wakeWord).test(text);
+  if (!isLegacyJarvisWakeWord(wakeWord)) return customWakePattern(wakeWord).test(text);
   if (WAKE_STRICT_RE.test(text) || WAKE_SHAPE_RE.test(text)) return true;
   // Token-level Levenshtein fallback — catches odd Whisper outputs like
   // "Jarves," "Jervis," "Charvis," "Yarvis," etc.
@@ -81,7 +84,7 @@ export function detectWake(text: string, wakeWord = DEFAULT_WAKE_WORD): boolean 
 }
 
 export function stripWakeWord(text: string, wakeWord = DEFAULT_WAKE_WORD): string {
-  if (!isDefaultWakeWord(wakeWord)) {
+  if (!isLegacyJarvisWakeWord(wakeWord)) {
     return text.replace(customWakePattern(wakeWord, true), "").trim();
   }
   // Strip strict match first

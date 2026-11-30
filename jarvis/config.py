@@ -139,6 +139,7 @@ class UltimateConfig(BaseModel):
 
 class VoiceConfig(BaseModel):
     wake_word: str = "Привет, NIGHT CITY"
+    stt_language: str = "ru"  # Whisper language code; use "auto" for detection
 
     @field_validator("wake_word")
     @classmethod
@@ -148,11 +149,13 @@ class VoiceConfig(BaseModel):
             raise ValueError("wake_word must not be blank")
         return value
 
+    # Keep large STT weights unloaded until the user actually records audio.
+    preload_stt: bool = False
     provider: str = "auto"  # auto | piper | edge_tts | nvidia_riva
-    edge_voice: str = "en-GB-ThomasNeural"
+    edge_voice: str = "ru-RU-SvetlanaNeural"
     edge_rate: str = "-6%"
     edge_pitch: str = "+0Hz"
-    # Piper (community JARVIS model, closest to Paul Bettany)
+    # Piper (local Russian female voice model)
     piper_enabled: bool = False
     piper_model: str = "data/voices/ru_RU-irina-medium.onnx"
     piper_speaker: int = 0

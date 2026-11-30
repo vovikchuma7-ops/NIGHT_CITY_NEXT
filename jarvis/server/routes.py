@@ -53,6 +53,9 @@ _HALLUCINATION_RE = re.compile(
     | you[\s,.!?]*
     | (?:oh|ohh+|uh|uhh+|um|umm+|hmm+|hm|ah|ahh+|aha|eh|ehh+|mm+|er|err+
         |huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my)[\s,.!?…]*
+    | спасибо\s+за\s+(?:просмотр|прослушивание)[\s,.!?]*
+    | (?:пожалуйста\s+)?подписывайтесь\s+на\s+канал[\s,.!?]*
+    | (?:хм+|эм+|мм+|м-м)[\s,.!?…]*
     | [.!?,…\s♪♫]+
     )
     \s*$""",
@@ -174,7 +177,7 @@ async def stream_logs(request: Request):
         },
     )
 
-JARVIS_TTS_VOICE = "en-GB-ThomasNeural"
+JARVIS_TTS_VOICE = "ru-RU-SvetlanaNeural"
 NVIDIA_WAVEGLOW_URL = (
     "https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tlt-jarvis/"
     "models/speechsynthesis_waveglow?version=deployable_v1.0"
@@ -182,9 +185,10 @@ NVIDIA_WAVEGLOW_URL = (
 
 
 @router.post("/stt")
-async def speech_to_text(audio: UploadFile = File(...)):
+async def speech_to_text(request: Request, audio: UploadFile = File(...)):
     """Receive audio from browser MediaRecorder, transcribe with Whisper."""
     import asyncio
+    cfg = request.app.state.cfg
     data = await audio.read()
     if not data:
         return JSONResponse({"text": "", "error": "empty audio"}, status_code=400)
@@ -206,7 +210,7 @@ async def speech_to_text(audio: UploadFile = File(...)):
     #   * initial_prompt biases the LM away from the YouTube-style outro
     #     phrases and toward technical assistant vocabulary.
     _WHISPER_KW: dict = dict(
-        language="en",
+        language=(cfg.voice.stt_language if cfg.voice.stt_language != "auto" else None),
         beam_size=1,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 400, "threshold": 0.45},
@@ -216,8 +220,9 @@ async def speech_to_text(audio: UploadFile = File(...)):
         compression_ratio_threshold=2.4,
         temperature=0.0,
         initial_prompt=(
-            "JARVIS command. Search, generate image, open page, run code, "
-            "show news, list videos, open the file."
+            "Голосовая команда локальному помощнику NIGHT CITY. "
+            "Говорите по-русски; названия программ, файлов и команд могут быть на английском. "
+            "Не добавляйте слова, которых нет в записи."
         ),
     )
 
@@ -402,18 +407,33 @@ def _services(req: Request):
     return s.cfg, s.orchestrator, s.registry, s.memory, s.agents
 
 
+def _model_configuration_status(cfg) -> dict:
+    """Describe model configuration without implying the endpoint is reachable."""
+    endpoint = (cfg.model.endpoint or "").strip()
+    model = (cfg.model.model or "").strip()
+    hostname = (urlparse(endpoint).hostname or "").lower()
+    local_endpoint = hostname in {"localhost", "127.0.0.1", "::1"}
+    credentials_configured = bool(cfg.model.api_key)
+    return {
+        "provider": cfg.model.provider,
+        "model": cfg.model.model,
+        "endpoint": cfg.model.endpoint,
+        # Local OpenAI-compatible servers such as Ollama do not require an API key.
+        "configured": bool(endpoint and model and (local_endpoint or credentials_configured)),
+        "endpoint_configured": bool(endpoint),
+        "credentials_configured": credentials_configured,
+        "local": local_endpoint,
+        "reachability_checked": False,
+    }
+
+
 @router.get("/health")
 async def health(request: Request):
     cfg, orch, registry, memory, agents = _services(request)
     return {
         "status": "online",
         "name": cfg.A.name,
-        "model": {
-            "provider": cfg.model.provider,
-            "model": cfg.model.model,
-            "endpoint": cfg.model.endpoint,
-            "configured": bool(cfg.model.api_key),
-        },
+        "model": _model_configuration_status(cfg),
         "image_model": getattr(getattr(cfg, "image_model", None), "selected", "flux2-klein"),
         "plugins": [p.name for p in registry.plugins()],
         "tools": len(registry.all_tools()),
@@ -668,13 +688,40 @@ async def plugins(request: Request):
     }
 
 
+def _agent_runtime_info(agent, available_tool_names: set[str]) -> dict:
+    """Expose the difference between an agent's policy and tools loaded at runtime."""
+    allowlist = getattr(agent, "tool_allowlist", None)
+    if allowlist is None:
+        available = sorted(available_tool_names)
+        access = "unrestricted"
+        tools_ready = bool(available)
+    elif not allowlist:
+        available = []
+        access = "reasoning_only"
+        tools_ready = True
+    else:
+        available = sorted(set(allowlist) & available_tool_names)
+        access = "restricted"
+        tools_ready = bool(available)
+    return {
+        "name": agent.name,
+        "description": agent.description,
+        "tools": allowlist,  # Keep the existing policy field for API compatibility.
+        "available_tools": available,
+        "tools_ready": tools_ready,
+        "access": access,
+    }
+
+
 @router.get("/agents")
 async def list_agents(request: Request):
     *_, agents = _services(request)
+    registry = request.app.state.registry
+    available_tool_names = {tool.name for tool in registry.all_tools()}
     return {
         "agents": [
-            {"name": a.name, "description": a.description, "tools": a.tool_allowlist}
-            for a in agents.list()
+            _agent_runtime_info(agent, available_tool_names)
+            for agent in agents.list()
         ]
     }
 
@@ -773,14 +820,14 @@ async def tts_status(request: Request):
     piper_ready = _piper_available(cfg)
 
     if piper_ready:
-        provider, label, voice, lang = "piper", "JARVIS (Piper, community model)", "jarvis", "en-GB"
+        provider, label, voice, lang = "piper", "Irina (Piper, local Russian female)", "ru_RU-irina-medium", "ru-RU"
     elif riva_ready:
         provider, label, voice, lang = "nvidia-riva", "NVIDIA Riva / Jarvis TTS", cfg.voice.riva_voice, cfg.voice.riva_language_code
     else:
         provider = "edge-tts"
-        label = "Microsoft Ryan Neural (British male)"
+        label = "Microsoft Svetlana Neural (Russian female)"
         voice = cfg.voice.edge_voice
-        lang = "en-GB"
+        lang = "ru-RU"
 
     return {
         "available": edge_available or riva_ready or piper_ready,
@@ -794,14 +841,14 @@ async def tts_status(request: Request):
                 "enabled":  bool(getattr(cfg.voice, "piper_enabled", False)),
                 "available": piper_ready,
                 "model":    str(cfg.abs_path(cfg.voice.piper_model)),
-                "note":     "Install: pip install piper-tts. Model: huggingface.co/jgkawell/jarvis (en_GB-jarvis-medium.onnx).",
+                "note":     "Install the local Russian Irina voice with install-piper-irina.bat.",
             },
             "edge_tts": {
                 "available": edge_available,
                 "voice": cfg.voice.edge_voice,
                 "rate":  cfg.voice.edge_rate,
                 "pitch": cfg.voice.edge_pitch,
-                "label": "Microsoft Ryan Neural",
+                "label": "Microsoft Svetlana Neural (Russian female)",
             },
             "nvidia_riva": {
                 "enabled": _riva_enabled(cfg),
