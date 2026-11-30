@@ -32,14 +32,32 @@ def register(registry):
 
     try:
         import pyttsx3  # noqa: F401
-        tts_ok = True
+        pyttsx3_ok = True
     except ImportError:
-        tts_ok = False
+        pyttsx3_ok = False
 
+    # The project voice installer provides Piper + the Irina ONNX model.
+    # Register speak() from that local stack even when pyttsx3 is absent;
+    # the latter remains a fallback for systems without Piper.
+    voice_cfg = getattr(registry.cfg, "voice", None)
+    piper_model = getattr(voice_cfg, "piper_model", "") if voice_cfg else ""
+    try:
+        piper_ok = bool(
+            piper_model
+            and importlib.util.find_spec("piper") is not None
+            and registry.cfg.abs_path(piper_model).is_file()
+        )
+    except (ImportError, AttributeError, OSError, TypeError):
+        piper_ok = False
+
+    tts_ok = piper_ok or pyttsx3_ok
     if tts_ok:
         @tool(
             name="speak",
-            description="Speak text aloud via the system TTS engine (Windows SAPI by default).",
+            description=(
+                "Speak text aloud using local Piper Irina when installed; "
+                "fall back to Windows system TTS when available."
+            ),
             permission=Permission.CAUTION,
             parameters={
                 "type": "object",
@@ -49,11 +67,22 @@ def register(registry):
             preview=lambda a: f"TTS: {a.get('text','')[:60]}",
         )
         def speak(text: str) -> str:
-            import pyttsx3
-            engine = pyttsx3.init()
-            engine.say(text)
-            engine.runAndWait()
-            return f"spoke {len(text)} chars"
+            if piper_ok and os.name == "nt":
+                try:
+                    import winsound
+                    from ..server.routes import _synthesize_with_piper
+                    audio = _synthesize_with_piper(text, registry.cfg)
+                    winsound.PlaySound(audio, winsound.SND_MEMORY)
+                    return f"spoke {len(text)} chars with Piper Irina"
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Piper voice playback failed; trying system TTS: %s", e)
+            if pyttsx3_ok:
+                import pyttsx3
+                engine = pyttsx3.init()
+                engine.say(text)
+                engine.runAndWait()
+                return f"spoke {len(text)} chars with system TTS"
+            return "local Piper playback is unavailable on this platform; no system TTS fallback is installed"
 
     if stt_ok:
         @tool(
@@ -151,7 +180,9 @@ def register(registry):
 
     registry.add_pending("voice_tools_optional")
     available = []
-    if tts_ok:
+    if piper_ok:
+        available.append("local Piper Irina TTS")
+    elif pyttsx3_ok:
         available.append("system TTS")
     if stt_ok:
         available.append("local Whisper microphone input")
