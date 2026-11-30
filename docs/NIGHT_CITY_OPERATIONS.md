@@ -32,9 +32,11 @@ The diagnostics script checks the local Ollama endpoint and configured model, th
 - Edge TTS and NVIDIA Riva are optional online/cloud providers. They are kept out of the local installer; use `install-cloud-tts.bat` only if you explicitly want those services. Edge TTS sends text to Microsoft's online service.
 - The Piper voice model is not committed to Git. It belongs under `data/voices/`, which is local runtime data and excluded from the repository.
 
-## Image and 3D generation
+## Vision and image/3D generation
 
-The heavy dependency stack is isolated in `requirements-media.txt` and installed only by the explicit `install-media.bat` script. It may download several gigabytes and consume substantial RAM/VRAM. On a 16 GB RAM machine with HDD storage, keep this optional until the chat, agents, voice and core workflows are stable. Installing these Python packages alone does not download the FLUX/TRELLIS model weights.
+The configured default `qwen3:4b` is a text model. Screenshot capture and OCR tools can work independently, but image Q&A and webcam scene analysis require a multimodal model. The optional `install-qwen3-vl.bat` downloads `qwen3-vl:4b` (about 3.3 GB) and can switch the configured chat model only after creating a backup and asking for confirmation. Ollama 0.12.7 or newer is required. The model uses more memory than `qwen3:4b`; on a 16 GB RAM machine, keep the context modest and test performance before making it the everyday default.
+
+The heavy image/3D generation dependency stack is isolated in `requirements-media.txt` and installed only by the explicit `install-media.bat` script. It may download several additional gigabytes and consume substantial RAM/VRAM. Installing these Python packages alone does not download the FLUX/TRELLIS model weights.
 
 ## Safety and data
 
