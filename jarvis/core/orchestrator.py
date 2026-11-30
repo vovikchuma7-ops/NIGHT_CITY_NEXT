@@ -141,7 +141,18 @@ class Orchestrator:
             f"tools={len(self.registry.all_tools())}; "
             f"permission_mode={self.cfg.permissions.mode}."
         )
-        persona = "\n\n".join([persona, runtime])
+        runtime_guidance = (
+            "Answer the user's actual question directly and in the user's language. "
+            "Do not replace a simple conversational answer with a dump of runtime "
+            "configuration. If asked which model is answering, identify the configured "
+            "inference model by its exact model name and distinguish it from the provider. "
+            "This system prompt is being processed during a live model response, so the "
+            "inference endpoint has responded for this turn; do not claim reachability is "
+            "unknown merely because no separate diagnostic tool was called. "
+            "Never claim a task or test passed unless the current conversation or execution "
+            "evidence supports that result."
+        )
+        persona = "\n\n".join([persona, runtime, runtime_guidance])
 
         # Make the live agent registry visible to the main assistant on every
         # turn. The registry is authoritative: enabled agents are listed with
@@ -533,6 +544,42 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001
             log.exception("CRITIC review failed")
             return f"unavailable: {type(exc).__name__}: {exc}"
+
+    async def _revise_after_critic(
+        self, user_text: str, answer: str, review: str
+    ) -> str:
+        """Make one bounded, tool-free correction when CRITIC finds a concrete defect."""
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are correcting your previous answer after an independent quality review. "
+                    "Return only the corrected answer to the user. Address every concrete finding "
+                    "that applies. Preserve correct facts, use the user's language, and answer the "
+                    "request directly. Do not mention CRITIC, this review, internal protocols, or "
+                    "the revision process. Do not invent actions, tests, or evidence. If the review "
+                    "asks for a fact that is not supported, state the limitation plainly."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"USER REQUEST:\n{user_text[:6000]}\n\n"
+                    f"PREVIOUS ANSWER:\n{answer[:8000]}\n\n"
+                    f"QUALITY REVIEW:\n{review[:2400]}\n\n"
+                    "Write the corrected user-facing answer."
+                ),
+            },
+        ]
+        try:
+            reply = await self.brain.chat(messages, tool_schemas=[])
+            revised = clean_assistant_text(reply.text or "").strip()
+            if reply.tool_calls or not revised:
+                return answer
+            return revised
+        except Exception:  # noqa: BLE001
+            log.exception("CRITIC-guided answer revision failed")
+            return answer
 
     async def _emit_critic_review(
         self, user_text: str, final_text: str, audit_context: dict[str, Any] | None = None
@@ -1232,7 +1279,14 @@ class Orchestrator:
 
                 critic_event = await self._emit_critic_review(user_text, assistant_text)
                 yield critic_event
-                self._history.append({"role": "assistant", "content": reply.raw or assistant_text})
+                if critic_event.payload.get("status") == "needs_work":
+                    review = str(critic_event.payload.get("review", ""))
+                    revised = await self._revise_after_critic(user_text, assistant_text, review)
+                    if revised != assistant_text:
+                        assistant_text = revised
+                        critic_event = await self._emit_critic_review(user_text, assistant_text)
+                        yield critic_event
+                self._history.append({"role": "assistant", "content": assistant_text})
                 self.memory.append_message("assistant", assistant_text)
                 yield Event(EventKind.ASSISTANT, text=assistant_text)
 
