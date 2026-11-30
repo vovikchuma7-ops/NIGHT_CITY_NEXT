@@ -628,8 +628,12 @@ class Orchestrator:
             sentences = re.split(r"(?<=[.!?])\s+|\n+", review)
             negative_finding = re.compile(
                 r"\b(?:incorrect|inaccurate|unsupported|missing|omitted|"
-                r"fails?\s+to|failed\s+to|does\s+not|did\s+not|"
-                r"defect|error|needs?\s+work|should\s+have|not\s+provided)\b",
+                r"fails?\s+to\s+(?:identify|mention|list|include|state|provide|name|address|cover)|"
+                r"failed\s+to\s+(?:identify|mention|list|include|state|provide|name|address|cover)|"
+                r"does\s+not\s+(?:identify|mention|list|include|state|provide|name|address|cover)|"
+                r"did\s+not\s+(?:identify|mention|list|include|state|provide|name|address|cover)|"
+                r"not\s+(?:listed|mentioned|included|identified|stated|provided|named|addressed|covered)|"
+                r"defect|error|needs?\s+work|should\s+have)\b",
                 re.IGNORECASE,
             )
             affirmative = re.compile(
