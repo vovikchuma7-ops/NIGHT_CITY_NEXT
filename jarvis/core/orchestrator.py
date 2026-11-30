@@ -966,7 +966,16 @@ class Orchestrator:
         # that registered roles or tools do not exist.
         agent_roster = self._agent_roster_reply(user_text)
         if agent_roster:
-            live_tool_names = {tool.name for tool in self.registry.all_tools()}
+            try:
+                live_tool_names = {tool.name for tool in self.registry.all_tools()}
+            except Exception:  # noqa: BLE001
+                log.exception("could not inspect live tools for agent roster audit")
+                live_tool_names = set()
+            try:
+                audit_agents = self.agents.list() if self.agents is not None else []
+            except Exception:  # noqa: BLE001
+                log.exception("could not read agent registry for CRITIC audit")
+                audit_agents = []
             audit = {
                 "registered_agents": [
                     {
@@ -977,8 +986,8 @@ class Orchestrator:
                             else set(agent.tool_allowlist) & live_tool_names
                         ),
                     }
-                    for agent in self.agents.list()
-                ] if self.agents is not None else [],
+                    for agent in audit_agents
+                ],
                 "response_source": "live AgentRegistry and PluginRegistry",
             }
             yield await self._emit_critic_review(user_text, agent_roster, audit)
