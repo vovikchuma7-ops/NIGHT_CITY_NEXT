@@ -761,6 +761,11 @@ class Orchestrator:
     def _self_capability_reply(self, user_text: str) -> str | None:
         """Answer direct identity/capability questions from live runtime data."""
         text = (user_text or "").strip()
+        # Operational multi-step requests can mention "which tools were actually
+        # run" or similar phrases. Do not let the broad capability-question
+        # fast path swallow those requests before MANAGER and specialists run.
+        if self._should_use_hybrid(text):
+            return None
         asks_identity = bool(re.search(
             r"\b(?:какая\s+(?:языковая\s+)?модель|назови\s+(?:свою\s+)?модель|"
             r"что\s+за\s+модель|кто\s+ты|представься|what\s+model|which\s+model|who\s+are\s+you)\b",
