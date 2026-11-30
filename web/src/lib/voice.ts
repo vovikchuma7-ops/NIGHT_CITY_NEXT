@@ -14,19 +14,14 @@ function configuredWakeWord(): string {
 // --- TTS ---
 const SYNTH = typeof window !== "undefined" ? window.speechSynthesis : null;
 
-const JARVIS_VOICE_MATCHERS = [
-  /microsoft ryan.*(?:online|natural)|ryan.*(?:online|natural)/i,
-  /en-GB-Ryan/i,
-  /microsoft george/i,
-  /google uk english male/i,
-  /\bDaniel\b/i,
-  /\bOliver\b/i,
-  /\bGeorge\b/i,
-  /\bArthur\b/i,
-  /\bRyan\b/i,
+const NIGHT_CITY_VOICE_MATCHERS = [
+  /ru-RU-Svetlana/i,
+  /ru-RU-Dariya/i,
+  /ru-RU-Ekaterina/i,
+  /ru-RU-Irina/i,
+  /microsoft.*russian.*female/i,
 ];
 
-const LOWER_CONFIDENCE_VOICES = /female|hazel|susan|sonia|libby|zira|aria|jenny/i;
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
 let activeAudio: HTMLAudioElement | null = null;
@@ -63,20 +58,20 @@ let streamGeneration = 0;   // bumped on cancel — stale fetches compare this
 let activeGeneration = 0;   // the generation that owns the currently-playing clip
 function voiceScore(voice: SpeechSynthesisVoice): number {
   const label = `${voice.name} ${voice.lang}`;
-  const matcherIndex = JARVIS_VOICE_MATCHERS.findIndex((re) => re.test(label));
-  let score = matcherIndex >= 0 ? 120 - matcherIndex * 10 : 0;
-  if (/en-GB/i.test(label)) score += 35;
+  const matcherIndex = NIGHT_CITY_VOICE_MATCHERS.findIndex((re) => re.test(label));
+  let score = matcherIndex >= 0 ? 140 - matcherIndex * 10 : 0;
+  if (/ru-RU/i.test(label)) score += 45;
   if (/(?:natural|online|neural)/i.test(label)) score += 25;
-  if (LOWER_CONFIDENCE_VOICES.test(label)) score -= 20;
-  if (/^en/i.test(voice.lang)) score += 5;
+  if (/female/i.test(label)) score += 20;
+  if (/male/i.test(label) && !/female/i.test(label)) score -= 20;
+  if (/^ru/i.test(voice.lang)) score += 10;
   return score;
 }
 
 function voiceTier(voice: SpeechSynthesisVoice | null): VoiceProfile["tier"] {
   if (!voice) return "offline";
   const label = `${voice.name} ${voice.lang}`;
-  if (/ryan|george|daniel|oliver|arthur|google uk english male/i.test(label)) return "cinematic";
-  if (/en-GB|UK English|British/i.test(label)) return "british";
+  if (/ru-RU|Svetlana|Dariya|Ekaterina|Irina/i.test(label)) return "fallback";
   return "fallback";
 }
 
@@ -97,8 +92,7 @@ function pickVoice(): SpeechSynthesisVoice | null {
   const voices = SYNTH.getVoices();
   const ranked = [...voices].sort((a, b) => voiceScore(b) - voiceScore(a));
   const prefer = ranked.find((v) => voiceScore(v) > 0)
-              || voices.find((v) => v.lang === "en-GB")
-              || voices.find((v) => v.lang.startsWith("en"))
+              || voices.find((v) => v.lang.toLowerCase().startsWith("ru"))
               || voices[0]
               || null;
   cachedVoice = prefer ?? null;
@@ -127,8 +121,8 @@ async function refreshServerVoiceProfile(): Promise<void> {
     const status = await resp.json();
     if (status?.available) {
       useStore.getState().setVoiceProfile({
-        name: status.label || "Microsoft Ryan Neural",
-        lang: status.lang || "en-GB",
+        name: status.label || "Russian female voice",
+        lang: status.lang || "ru-RU",
         tier: "cinematic",
       });
     }
@@ -179,11 +173,6 @@ async function speakWithServerTts(clean: string): Promise<boolean> {
     activeAudio = new Audio(activeAudioUrl);
     activeAudio.onplay = () => {
       console.log("[TTS] playing audio");
-      useStore.getState().setVoiceProfile({
-        name: "Microsoft Ryan Neural",
-        lang: "en-GB",
-        tier: "cinematic",
-      });
       useStore.getState().setOrb("speaking");
       mic.onTtsStart();
     };
@@ -452,9 +441,9 @@ function speakWithBrowserTts(clean: string): void {
   const u = new SpeechSynthesisUtterance(clean);
   const v = pickVoice();
   if (v) u.voice = v;
-  u.lang = v?.lang || "en-GB";
+  u.lang = v?.lang || "ru-RU";
   u.rate = 0.94;
-  u.pitch = 0.82;
+  u.pitch = 1.0;
   u.volume = 1.0;
   u.onstart = () => {
     useStore.getState().setOrb("speaking");
