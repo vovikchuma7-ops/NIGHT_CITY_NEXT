@@ -152,10 +152,10 @@ class VoiceConfig(BaseModel):
     # Keep large STT weights unloaded until the user actually records audio.
     preload_stt: bool = False
     provider: str = "auto"  # auto | piper | edge_tts | nvidia_riva
-    edge_voice: str = "en-GB-ThomasNeural"
+    edge_voice: str = "ru-RU-SvetlanaNeural"
     edge_rate: str = "-6%"
     edge_pitch: str = "+0Hz"
-    # Piper (community JARVIS model, closest to Paul Bettany)
+    # Piper (local Russian female voice model)
     piper_enabled: bool = False
     piper_model: str = "data/voices/ru_RU-irina-medium.onnx"
     piper_speaker: int = 0
