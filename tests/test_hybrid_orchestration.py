@@ -6,7 +6,7 @@ from jarvis.agents.code import CodeAgent
 from jarvis.agents.manager import ManagerAgent
 from jarvis.core.brain import BrainReply
 from jarvis.core.events import Event, EventKind
-from jarvis.core.orchestrator import Orchestrator, _specialist_tool_outcome
+from jarvis.core.orchestrator import Orchestrator, _research_task_requires_page_fetch, _specialist_tool_outcome
 
 
 class QueueBrain:
@@ -100,6 +100,19 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(brain.replies), 0)
         self.assertEqual(orch.memory.saved[-1][0], "assistant")
 
+
+
+
+def test_content_based_research_requires_fetching_a_source_page():
+    assert _research_task_requires_page_fetch(
+        "Find official documentation, read the page and list three facts from its content."
+    )
+    assert _research_task_requires_page_fetch(
+        "Найди документацию, прочитай страницу и приведи три факта из содержимого."
+    )
+    assert not _research_task_requires_page_fetch(
+        "Find official documentation links and list their titles."
+    )
 
 
 def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
