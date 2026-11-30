@@ -769,7 +769,8 @@ class Orchestrator:
         # keep the capability helper side-effect-free and use the normal path.
         if (
             getattr(self, "agents", None) is not None
-            and getattr(self, "_active_agent", None) is None
+            and hasattr(self, "_active_agent")
+            and self._active_agent is None
             and self._should_use_hybrid(text)
         ):
             return None
