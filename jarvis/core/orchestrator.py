@@ -2186,7 +2186,15 @@ class Orchestrator:
         yield Event(
             EventKind.TOOL_RESULT,
             text=display_text,
-            payload={"tool": tool.name, "ok": ok, "duration_s": dt},
+            payload={
+                "tool": tool.name,
+                "ok": ok,
+                "duration_s": dt,
+                # Keep actual tool output available to the UI/audit panel;
+                # previews alone are not evidence that an operation succeeded.
+                "result_text": display_text[:12000],
+                "result_chars": len(result_text),
+            },
         )
 
         # Append a proper tool-result message. With native tool calling we use
