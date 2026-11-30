@@ -618,13 +618,13 @@ class Orchestrator:
         # the verdict anywhere near the start instead of downgrading every such
         # review to "unclear".
         verdict_match = re.search(
-            r"VERDICT\\s*:\\s*(NEEDS_WORK|PASS)\\b", review[:600], re.IGNORECASE
+            r"VERDICT\s*:\s*(NEEDS_WORK|PASS)\b", review[:600], re.IGNORECASE
         )
         if review.lower().startswith("unavailable:"):
             status = "unavailable"
         elif verdict_match:
             status = "needs_work" if verdict_match.group(1).upper() == "NEEDS_WORK" else "pass"
-        elif re.search(r"\\b(defect|unsupported claim|missing requirement|omission|needs work)\\b", review, re.I):
+        elif re.search(r"\b(defect|unsupported claim|missing requirement|omission|needs work)\b", review, re.I):
             status = "needs_work"
         else:
             status = "unclear"
@@ -633,7 +633,7 @@ class Orchestrator:
         # "omitted" when its exact name is visibly present in the answer.
         # This protects against small models that overlook text in long answers.
         omission_words = r"(?:miss(?:ed)?|omit(?:ted)?|not listed|not mentioned|not included|missing)"
-        for match in re.finditer(r"\\b([a-z][a-z0-9_]*_optional)\\b", review, re.I):
+        for match in re.finditer(r"\b([a-z][a-z0-9_]*_optional)\b", review, re.I):
             plugin_name = match.group(1)
             if not re.search(re.escape(plugin_name), final_text, re.I):
                 continue
@@ -641,7 +641,7 @@ class Orchestrator:
             right = review[match.end():min(len(review), match.end() + 100)]
             if re.search(omission_words, left, re.I) or re.search(omission_words, right, re.I):
                 review = (
-                    "VERDICT: PASS\\n"
+                    "VERDICT: PASS\n"
                     f"Deterministic cross-check: the alleged omission of {plugin_name} "
                     "is contradicted by the completed answer, which explicitly lists it. "
                     "No valid omission finding remains."
@@ -653,7 +653,7 @@ class Orchestrator:
         tasks = (audit_context or {}).get("tasks", [])
         if tasks and any(t.get("status") != "COMPLETED" for t in tasks):
             status = "needs_work"
-            review = "VERDICT: NEEDS_WORK\\nDeterministic gate: at least one delegated task is not COMPLETED.\\n" + review[:1800]
+            review = "VERDICT: NEEDS_WORK\nDeterministic gate: at least one delegated task is not COMPLETED.\n" + review[:1800]
         return Event(
             EventKind.INFO,
             text=f"CRITIC ({status}): {review}",
