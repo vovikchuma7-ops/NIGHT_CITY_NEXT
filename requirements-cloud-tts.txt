@@ -1,0 +1,3 @@
+# Optional online/cloud speech providers. Not required for local Piper + Whisper.
+edge-tts>=6.1.12
+nvidia-riva-client>=2.25.0
