@@ -92,8 +92,8 @@ function Header() {
 }
 
 function isCriticTrace(value: string): boolean {
-  const normalized = String(value || "").trim().replace(/^[\\s>*_`#\\\\]+/, "");
-  return /^CRITIC\\b/i.test(normalized);
+  const normalized = String(value || "").trim().replace(/^[\s>*_`#\\]+/, "");
+  return /^CRITIC\b/i.test(normalized);
 }
 
 function EmptyState() {
