@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from jarvis.agents.base import AgentRegistry
 from jarvis.agents.code import CodeAgent
 from jarvis.agents.manager import ManagerAgent
+from jarvis.agents.research import ResearchAgent
 from jarvis.core.brain import BrainReply
 from jarvis.core.events import Event, EventKind
 from jarvis.core.orchestrator import Orchestrator, _research_task_requires_page_fetch, _specialist_tool_outcome
@@ -101,6 +102,40 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(orch.memory.saved[-1][0], "assistant")
 
 
+
+
+
+    async def test_invalid_manager_reply_falls_back_to_explicit_registered_tools(self):
+        brain = QueueBrain([BrainReply(text="Hello! I am your AI assistant with a powerful toolkit.")])
+        orch = self.make_orchestrator(brain)
+        orch.agents.add(ResearchAgent())
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [
+                SimpleNamespace(name="web_search"),
+                SimpleNamespace(name="web_fetch"),
+                SimpleNamespace(name="run_python"),
+            ],
+            get=lambda name: None,
+        )
+        request = (
+            "ПРОВЕРКА РЕАЛЬНОГО ВЫПОЛНЕНИЯ ЗАДАЧ.\\n"
+            "1. Используй web_search и найди официальную документацию Ollama.\\n"
+            "2. Открой найденную страницу через web_fetch и извлеки три факта.\\n"
+            "3. Используй run_python для вычисления 12345 * 6789."
+        )
+        plan = await orch._manager_plan(request)
+        self.assertEqual([task["agent"] for task in plan], ["research", "code"])
+        self.assertIn("web_search, web_fetch", plan[0]["task"])
+        self.assertIn("run_python", plan[1]["task"])
+        self.assertEqual(len(brain.calls), 1)
+
+    async def test_explicit_fallback_never_invents_unregistered_tools(self):
+        brain = QueueBrain([BrainReply(text="Hello! How can I help?")])
+        orch = self.make_orchestrator(brain)
+        plan = await orch._manager_plan(
+            "1. Use web_search to find a page.\\n2. Use web_fetch to read it."
+        )
+        self.assertIsNone(plan)
 
 
 def test_content_based_research_requires_fetching_a_source_page():
