@@ -83,7 +83,7 @@ def register(registry):
         @tool(
             name="ocr_image",
             description="Run OCR on an image file and return extracted text. Requires tesseract.",
-            permission=Permission.SAFE,
+            permission=Permission.DANGEROUS,
             parameters={
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
@@ -154,11 +154,12 @@ def register(registry):
             name="webcam_snapshot",
             description=(
                 "BACKGROUND CAPTURE ONLY — saves a single webcam frame to disk and "
-                "surfaces it in the Media Bay as an image card. Does NOT open a live "
+                "surfaces it in the Media Bay as an image card. Requires explicit "
+                "user confirmation before accessing the camera. Does NOT open a live "
                 "viewer. For 'look at me / show me on camera / open webcam' the "
                 "correct tool is `webcam_show`, which opens the LIVE feed inline."
             ),
-            permission=Permission.SAFE,
+            permission=Permission.DANGEROUS,
             parameters={
                 "type": "object",
                 "properties": {"label": {"type": "string", "default": ""}},
