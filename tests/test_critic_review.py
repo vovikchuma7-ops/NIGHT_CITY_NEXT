@@ -72,7 +72,7 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_critic_verdict_is_parsed_after_model_preamble(self):
         brain = FakeBrain(BrainReply(text=(
-            "### Expert Review\\nOverall assessment\\nVERDICT: PASS\\nNo issues."
+            "### Expert Review\nOverall assessment\nVERDICT: PASS\nNo issues."
         )))
         orch = self.make_orchestrator(brain)
 
@@ -81,9 +81,32 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.payload["status"], "pass")
         self.assertTrue(event.payload["suppress_chat"])
 
+    async def test_affirmative_prose_review_is_classified_as_pass(self):
+        brain = FakeBrain(BrainReply(text=(
+            "After review, the assistant's answer is correct and consistent "
+            "with the evidence. Verdict: Correct. No issues found."
+        )))
+        orch = self.make_orchestrator(brain)
+
+        event = await orch._emit_critic_review("request", "answer")
+
+        self.assertEqual(event.payload["status"], "pass")
+        self.assertTrue(event.payload["suppress_chat"])
+
+    async def test_prose_review_with_actionable_defect_is_needs_work(self):
+        brain = FakeBrain(BrainReply(text=(
+            "The answer is mostly correct. However, the model name is missing "
+            "and the answer does not identify the provider."
+        )))
+        orch = self.make_orchestrator(brain)
+
+        event = await orch._emit_critic_review("request", "answer")
+
+        self.assertEqual(event.payload["status"], "needs_work")
+
     async def test_critic_cannot_flag_plugin_as_omitted_when_answer_lists_it(self):
         brain = FakeBrain(BrainReply(text=(
-            "### Expert Review\\nVERDICT: NEEDS_WORK\\n"
+            "### Expert Review\nVERDICT: NEEDS_WORK\n"
             "The assistant missed listing vision_tools_optional."
         )))
         orch = self.make_orchestrator(brain)
