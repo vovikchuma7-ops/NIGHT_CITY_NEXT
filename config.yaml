@@ -73,14 +73,12 @@ voice:
   stt_language: ru  # Whisper language; use "auto" for automatic detection
   # Keep Whisper unloaded until the first voice input; set true to preload.
   preload_stt: false
-  # JARVIS TTS preference order (auto = first that initialises):
-  #   1. piper   — community Paul-Bettany-style model (jgkawell/jarvis).
-  #                Closest to the real JARVIS voice. Local, free, fan-use only.
-  #                Set piper_enabled: true + install piper-tts to activate.
-  #   2. nvidia  — NVIDIA Riva cloud (needs NVIDIA_API_KEY).
-  #   3. edge    — Microsoft en-GB-RyanNeural (cinematic British male).
+  # TTS preference order:
+  #   1. piper   — local Russian female Irina model (install-piper-irina.bat).
+  #   2. nvidia  — optional NVIDIA Riva cloud (requires credentials).
+  #   3. edge    — optional online Russian female Svetlana voice.
   provider: piper
-  edge_voice: en-GB-ThomasNeural    # deeper, more cinematic British male — naturally Bettany-like
+  edge_voice: ru-RU-SvetlanaNeural  # Russian female online fallback
   edge_rate: "-6%"                  # slight slow-down for gravitas, not so heavy it muddies
   edge_pitch: "+0Hz"                # native pitch — edge-tts neural models lose fidelity when pitch-shifted
 
