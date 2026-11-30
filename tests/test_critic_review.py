@@ -135,7 +135,7 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(event.payload["suppress_chat"])
 
     async def test_critic_receives_effective_per_agent_tool_access(self):
-        brain = FakeBrain(BrainReply(text="VERDICT: PASS\\nAccess policy matches the registry."))
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS\nAccess policy matches the registry."))
         orch = self.make_orchestrator(brain)
         orch.cfg = SimpleNamespace(
             model=SimpleNamespace(provider="local", model="test-model", endpoint="local"),
