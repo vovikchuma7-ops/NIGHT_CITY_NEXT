@@ -7,8 +7,8 @@ import { useStore } from "../../lib/store";
 
 
 function isCriticTrace(value: string): boolean {
-  const normalized = String(value || "").trim().replace(/^[\\s>*_\\x60#]+/, "");
-  return /^CRITIC\\s*\\((?:pass|needs_work|unavailable|unclear)\\)\\s*:/i.test(normalized);
+  const normalized = String(value || "").trim().replace(/^[\s>*_\x60#]+/, "");
+  return /^CRITIC\s*\((?:pass|needs_work|unavailable|unclear)\)\s*:/i.test(normalized);
 }
 
 export default function MissionLog() {
@@ -29,14 +29,14 @@ export default function MissionLog() {
     }
     for (const c of chat.slice(-12)) {
       if (isCriticTrace(c.text)) {
-        const status = /CRITIC\\s*\\((pass|needs_work|unavailable|unclear)\\)/i.exec(c.text)?.[1]?.toLowerCase();
+        const status = /CRITIC\s*\((pass|needs_work|unavailable|unclear)\)/i.exec(c.text)?.[1]?.toLowerCase();
         const sev = status === "needs_work" || status === "unavailable" ? "warn" : status === "pass" ? "ok" : "cyan";
         events.push({
           id: `c-${c.id}`,
           ts: c.ts,
           sev,
           label: "CRITIC",
-          detail: c.text.replace(/^\\s*[*_#>\\x60]*/, "").slice(0, 56),
+          detail: c.text.replace(/^\s*[*_#>\x60]*/, "").slice(0, 56),
         });
       } else if (c.role === "assistant") {
         events.push({ id: `c-${c.id}`, ts: c.ts, sev: "aqua", label: "NIGHT CITY", detail: c.text.slice(0, 56) });
