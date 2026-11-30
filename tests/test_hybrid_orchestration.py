@@ -52,6 +52,12 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(orch._should_use_hybrid(
             "Please inspect the project, fix the Python code, then run tests and summarize the results."
         ))
+        self.assertTrue(orch._should_use_hybrid(
+            "1. Find the official Python 3.11 documentation.\\n"
+            "2. Give the page title and its URL.\\n"
+            "3. Read the page and list three facts from its content.\\n"
+            "4. Show which tools were actually called."
+        ))
         orch._active_agent = CodeAgent()
         self.assertFalse(orch._should_use_hybrid(
             "Please inspect the project, fix the Python code, then run tests and summarize the results."
