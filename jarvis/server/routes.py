@@ -685,13 +685,40 @@ async def plugins(request: Request):
     }
 
 
+def _agent_runtime_info(agent, available_tool_names: set[str]) -> dict:
+    """Expose the difference between an agent's policy and tools loaded at runtime."""
+    allowlist = getattr(agent, "tool_allowlist", None)
+    if allowlist is None:
+        available = sorted(available_tool_names)
+        access = "unrestricted"
+        tools_ready = bool(available)
+    elif not allowlist:
+        available = []
+        access = "reasoning_only"
+        tools_ready = True
+    else:
+        available = sorted(set(allowlist) & available_tool_names)
+        access = "restricted"
+        tools_ready = bool(available)
+    return {
+        "name": agent.name,
+        "description": agent.description,
+        "tools": allowlist,  # Keep the existing policy field for API compatibility.
+        "available_tools": available,
+        "tools_ready": tools_ready,
+        "access": access,
+    }
+
+
 @router.get("/agents")
 async def list_agents(request: Request):
     *_, agents = _services(request)
+    registry = request.app.state.registry
+    available_tool_names = {tool.name for tool in registry.all_tools()}
     return {
         "agents": [
-            {"name": a.name, "description": a.description, "tools": a.tool_allowlist}
-            for a in agents.list()
+            _agent_runtime_info(agent, available_tool_names)
+            for agent in agents.list()
         ]
     }
 
