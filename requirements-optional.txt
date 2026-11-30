@@ -3,7 +3,8 @@
 # Large image/3D model dependencies are kept in requirements-media.txt.
 piper-tts>=1.4.2                  # Local TTS engine; voice model downloaded separately
 faster-whisper>=1.0.0             # Whisper STT; weights download on first transcription
-SpeechRecognition>=3.10.0         # Optional microphone listen tool
+SpeechRecognition>=3.10.0         # Optional microphone capture and enumeration
+PyAudio>=0.2.14; platform_system == "Windows"  # Windows microphone backend for SpeechRecognition
 pyttsx3>=2.90                     # Optional local TTS fallback
 opencv-python>=4.9.0              # Webcam capture and frame operations
 mss>=9.0.1                        # Desktop screenshots
