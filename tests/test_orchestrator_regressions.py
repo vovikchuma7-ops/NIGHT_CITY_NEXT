@@ -75,7 +75,9 @@ class AgentRuntimeRegressionTests(unittest.TestCase):
 
         self.assertIn("зарегистрировано ролей: 4", answer)
         self.assertIn("**manager**", answer)
+        self.assertIn("координирует работу специализированных агентов", answer)
         self.assertIn("**code**", answer)
+        self.assertIn("читает, пишет, исправляет и запускает код", answer)
         self.assertIn("доступные инструменты: write_file", answer)
         self.assertIn("**vision**", answer)
         self.assertIn("**executor**", answer)
