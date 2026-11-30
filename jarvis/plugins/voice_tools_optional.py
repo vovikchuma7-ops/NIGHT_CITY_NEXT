@@ -147,7 +147,7 @@ def register(registry):
                 )
             if not mics:
                 return "no microphones detected"
-            return "microphones detected:\\n" + "\\n".join(f"- {m}" for m in mics)
+            return "microphones detected:\n" + "\n".join(f"- {m}" for m in mics)
 
     registry.add_pending("voice_tools_optional")
     available = []
