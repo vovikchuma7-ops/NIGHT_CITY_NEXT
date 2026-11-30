@@ -44,3 +44,13 @@ def test_identity_reply_does_not_claim_endpoint_is_running_from_config_alone():
     assert "Для диалога настроена модель qwen3:4b" in answer
     assert "не являются отдельной проверкой доступности" in answer
     assert "Сейчас запущена модель" not in answer
+
+
+def test_model_only_reply_does_not_claim_server_is_running():
+    answer = core_reply("Какая у тебя модель?", _cfg(
+        "http://localhost:11434/v1"
+    ))
+
+    assert "В конфигурации NIGHT CITY указана модель" in answer
+    assert "не подтверждает доступность сервера" in answer
+    assert "Запущена модель" not in answer
