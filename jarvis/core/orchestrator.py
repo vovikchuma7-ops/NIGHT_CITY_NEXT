@@ -2044,9 +2044,9 @@ class Orchestrator:
 def _research_task_requires_page_fetch(task: str) -> bool:
     """Whether a research assignment explicitly depends on page contents."""
     return bool(re.search(
-        r"(?i)\\b(?:facts?|content|contents|summari[sz]e|explain|read\\s+(?:the\\s+)?page|"
-        r"documentation|three\\s+facts|содержим\w*|факт\w*|прочитай|прочт\w*|"
-        r"перескаж\w*|объясн\w*|документац\w*)\\b",
+        r"(?i)\b(?:facts?|content|contents|summari[sz]e|explain|read\s+(?:the\s+)?page|"
+        r"documentation|three\s+facts|содержим\w*|факт\w*|прочитай|прочт\w*|"
+        r"перескаж\w*|объясн\w*|документац\w*)\b",
         task or "",
     ))
 
