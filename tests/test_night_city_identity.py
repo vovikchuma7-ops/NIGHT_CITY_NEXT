@@ -38,13 +38,16 @@ class NightCityIdentityTests(unittest.TestCase):
         orch.agents = build_default_registry(self.cfg)
 
         answer = orch._self_capability_reply(
-            "Привет! Какая модель сейчас отвечает? Что ты умеешь?"
+            "Привет! Какая модель сейчас отвечает? Назови свои основные возможности. "
+            "Отдельно укажи, какие инструменты реально доступны сейчас, а какие отключены."
         )
 
         self.assertIn("qwen3:4b", answer)
         self.assertIn("openai_compatible", answer)
         self.assertIn("Файлы", answer)
         self.assertIn("Код и разработка", answer)
+        self.assertIn("Плагины с зарегистрированными инструментами", answer)
+        self.assertIn("Отключены настройкой", answer)
         self.assertIn("11", answer)
         self.assertNotIn("Интернет и поиск", answer)
         self.assertNotIn("Браузер", answer)
