@@ -1,7 +1,8 @@
 from types import SimpleNamespace
 
+from jarvis.config import VoiceConfig
 from jarvis.core.responses import core_reply
-from jarvis.server.routes import _agent_runtime_info, _model_configuration_status
+from jarvis.server.routes import TTSBody, _agent_runtime_info, _model_configuration_status
 
 
 def _cfg(endpoint: str, api_key: str = ""):
@@ -116,3 +117,8 @@ def test_agent_api_distinguishes_policy_from_live_tool_availability():
     assert manager["tools_ready"] is True
     assert executor["access"] == "unrestricted"
     assert executor["available_tools"] == ["read_file", "write_file"]
+
+
+def test_voice_fallback_defaults_to_russian_female():
+    assert VoiceConfig().edge_voice == "ru-RU-SvetlanaNeural"
+    assert TTSBody(text="test").voice == "ru-RU-SvetlanaNeural"
