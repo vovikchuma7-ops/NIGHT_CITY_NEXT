@@ -5,6 +5,12 @@
 import { useMemo } from "react";
 import { useStore } from "../../lib/store";
 
+
+function isCriticTrace(value: string): boolean {
+  const normalized = String(value || "").trim().replace(/^[\\s>*_\\x60#]+/, "");
+  return /^CRITIC\\s*\\((?:pass|needs_work|unavailable|unclear)\\)\\s*:/i.test(normalized);
+}
+
 export default function MissionLog() {
   const tools = useStore((s) => s.tools);
   const chat = useStore((s) => s.chat);
@@ -21,9 +27,22 @@ export default function MissionLog() {
         detail: t.status.toUpperCase() + (t.duration_s ? ` · ${t.duration_s.toFixed(1)}s` : ""),
       });
     }
-    for (const c of chat.slice(-3)) {
-      if (c.role === "assistant") events.push({ id: `c-${c.id}`, ts: c.ts, sev: "aqua", label: "JARVIS", detail: c.text.slice(0, 56) });
-      else if (c.role === "user")  events.push({ id: `c-${c.id}`, ts: c.ts, sev: "cyan", label: "USER",   detail: c.text.slice(0, 56) });
+    for (const c of chat.slice(-12)) {
+      if (isCriticTrace(c.text)) {
+        const status = /CRITIC\\s*\\((pass|needs_work|unavailable|unclear)\\)/i.exec(c.text)?.[1]?.toLowerCase();
+        const sev = status === "needs_work" || status === "unavailable" ? "warn" : status === "pass" ? "ok" : "cyan";
+        events.push({
+          id: `c-${c.id}`,
+          ts: c.ts,
+          sev,
+          label: "CRITIC",
+          detail: c.text.replace(/^\\s*[*_#>\\x60]*/, "").slice(0, 56),
+        });
+      } else if (c.role === "assistant") {
+        events.push({ id: `c-${c.id}`, ts: c.ts, sev: "aqua", label: "NIGHT CITY", detail: c.text.slice(0, 56) });
+      } else if (c.role === "user") {
+        events.push({ id: `c-${c.id}`, ts: c.ts, sev: "cyan", label: "USER", detail: c.text.slice(0, 56) });
+      }
     }
     events.sort((a, b) => b.ts - a.ts);
     return events.slice(0, 6);
