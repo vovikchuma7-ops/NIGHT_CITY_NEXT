@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, nextId, type ChatAttachment } from "../../lib/store";
 import { wsClient } from "../../lib/ws";
-import { mic } from "../../lib/voice";
+import { mic, stopSpeaking } from "../../lib/voice";
 import { normalizeWakeWord } from "../../lib/wakeWord";
 import ImageActions from "./ImageActions";
 
@@ -23,7 +23,7 @@ export default function CommandBar() {
   const voiceProfile = useStore((s) => s.voiceProfile);
   const orbState = useStore((s) => s.orbState);
   const chat = useStore((s) => s.chat);
-  const isGenerating = orbState === "thinking" || chat.some((entry) => entry.streaming);
+  const isGenerating = orbState === "thinking" || orbState === "speaking" || chat.some((entry) => entry.streaming);
   const connected = useStore((s) => s.connected);
   const pending = useStore((s) => s.pendingAttachments);
   const addAttachment = useStore((s) => s.addAttachment);
@@ -249,9 +249,9 @@ export default function CommandBar() {
         {/* Stop current generation / tool task */}
         {isGenerating && (
           <button
-            onClick={() => wsClient.cancel()}
-            title="Остановить генерацию и текущую задачу"
-            aria-label="Остановить генерацию"
+            onClick={() => { stopSpeaking(); wsClient.cancel(); }}
+            title="Остановить генерацию, задачу и озвучивание"
+            aria-label="Остановить генерацию и озвучивание"
             className="px-3 h-9 rounded-xl border border-jarvis-danger/55 text-jarvis-danger bg-jarvis-danger/10 hover:bg-jarvis-danger/20 text-mono text-[10px] uppercase tracking-[0.16em] transition-all shrink-0"
           >
             stop
