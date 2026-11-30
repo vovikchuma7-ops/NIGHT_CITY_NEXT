@@ -533,6 +533,40 @@ class Orchestrator:
                 runtime_configuration["registered_agents"] = agents.names()
             except Exception:  # noqa: BLE001
                 pass
+        # Capture the effective tool access of every registered role. The total
+        # plugin registry count is NOT the same thing as a specialist allowlist.
+        if (
+            agents is not None
+            and callable(getattr(agents, "list", None))
+            and registry is not None
+            and callable(getattr(registry, "all_tools", None))
+        ):
+            try:
+                live_tool_names = {
+                    str(tool.name) for tool in registry.all_tools()
+                    if getattr(tool, "name", None)
+                }
+                agent_access = {}
+                for agent in agents.list():
+                    allowlist = getattr(agent, "tool_allowlist", None)
+                    if allowlist is None:
+                        agent_access[str(agent.name)] = {
+                            "access_mode": "all_registered",
+                            "allowed_tool_count": len(live_tool_names),
+                            "allowed_tools": sorted(live_tool_names),
+                        }
+                    else:
+                        configured = sorted({str(name) for name in allowlist})
+                        effective = sorted(set(configured) & live_tool_names)
+                        agent_access[str(agent.name)] = {
+                            "access_mode": "allowlist",
+                            "configured_allowlist": configured,
+                            "allowed_tool_count": len(effective),
+                            "allowed_tools": effective,
+                        }
+                runtime_configuration["agent_tool_access"] = agent_access
+            except Exception:  # noqa: BLE001
+                log.exception("could not capture effective agent tool access for CRITIC")
         context["runtime_configuration"] = runtime_configuration
         messages = [
             {"role": "system", "content": self._critic_agent.system_prompt + "\n\n"
@@ -545,12 +579,18 @@ class Orchestrator:
              "require tool execution. Do not penalize the assistant for not calling a tool "
              "unless the user explicitly requested an action or verification that requires it. "
              "Use runtime_configuration only as evidence of configured provider/model/endpoint, "
-             "the exact registered_tool_names list, registered_tools_by_plugin, and " +
-              "configured_plugin_status. An enabled plugin is not proof its tools registered; " +
-              "a registered tool is not proof it executed. A disabled setting proves only " +
-              "that configuration state. Never claim a plugin is disabled or lacks tools " +
-              "unless the supplied status map supports that claim. These fields do not prove " +
-              "live network reachability. "
+             "the exact registered_tool_names list, registered_tools_by_plugin, " +
+              "configured_plugin_status, and agent_tool_access map. For each agent, " +
+              "agent_tool_access.allowed_tools is the authoritative effective allowlist " +
+              "after intersecting the role policy with the live registry. access_mode " +
+              "all_registered means the role has access to every currently registered " +
+              "tool; do not claim it is restricted to a subset. access_mode allowlist " +
+              "means only the listed allowed_tools are exposed. Never infer an agent's " +
+              "tool permissions from the total tool count or plugin grouping alone. " +
+              "An enabled plugin is not proof its tools registered; a registered tool is " +
+              "not proof it executed. A disabled setting proves only that configuration " +
+              "state. Never claim a plugin is disabled or lacks tools unless the supplied " +
+              "status map supports that claim. These fields do not prove live network reachability. "
              "Only raise a finding when there is a concrete contradiction, unsupported claim "
              "beyond the supplied evidence scope, or unmet user requirement. "
              "Return first line exactly VERDICT: PASS or VERDICT: NEEDS_WORK, "
