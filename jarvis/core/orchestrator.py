@@ -949,15 +949,15 @@ class Orchestrator:
         # that registered roles or tools do not exist.
         agent_roster = self._agent_roster_reply(user_text)
         if agent_roster:
+            live_tool_names = {tool.name for tool in self.registry.all_tools()}
             audit = {
                 "registered_agents": [
                     {
                         "name": agent.name,
                         "description": agent.description,
-                        "available_tools": (
-                            sorted(set(agent.tool_allowlist) & {
-                                tool.name for tool in self.registry.all_tools()
-                            }) if agent.tool_allowlist else []
+                        "available_tools": sorted(
+                            live_tool_names if agent.tool_allowlist is None
+                            else set(agent.tool_allowlist) & live_tool_names
                         ),
                     }
                     for agent in self.agents.list()
