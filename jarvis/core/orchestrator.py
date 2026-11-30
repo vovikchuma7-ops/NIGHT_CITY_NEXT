@@ -744,7 +744,7 @@ class Orchestrator:
             r"после завершения|шаг\s*\d+)\b", text, flags=re.IGNORECASE)
         # Explicit numbered instructions are compound tasks even when they
         # contain no transition words (e.g. "1. search; 2. cite; 3. explain").
-        numbered_steps = re.findall(r"(?m)^\s*\d+[.)]\s+", text)
+        numbered_steps = re.findall(r"(?:^|\r?\n|\\n)\s*\d+[.)]\s+", text)
         if len(numbered_steps) >= 2:
             return True
         verbs = re.findall(
@@ -2045,8 +2045,8 @@ def _research_task_requires_page_fetch(task: str) -> bool:
     """Whether a research assignment explicitly depends on page contents."""
     return bool(re.search(
         r"(?i)\b(?:facts?|content|contents|summari[sz]e|explain|read\s+(?:the\s+)?page|"
-        r"documentation|three\s+facts|содержим\w*|факт\w*|прочитай|прочт\w*|"
-        r"перескаж\w*|объясн\w*|документац\w*)\b",
+        r"page\s+content|three\s+facts|содержим\w*|факт\w*|прочитай|прочт\w*|"
+        r"перескаж\w*|объясн\w*|содержани\w*\s+страниц\w*)\b",
         task or "",
     ))
 
