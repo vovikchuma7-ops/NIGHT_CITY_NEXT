@@ -13,9 +13,10 @@ The registry contains up to 11 lightweight agent roles: manager, planner, execut
 1. Install Python 3.11 and Node.js 20 or later.
 2. Run `setup.bat` to create the virtual environment, install core backend dependencies and build the web frontend.
 3. Run `install-optional.bat` only if you need local microphone, voice, camera, screenshot, OCR or browser integrations. This installs the lightweight local stack; it deliberately excludes cloud TTS and heavy image/3D dependencies.
-4. For the Russian Piper voice, run `install-piper-irina.bat`. It asks before installing and downloads the ONNX voice locally. Read the model's licence notice first: the upstream repository is marked MIT, but the individual Irina model card reports the training dataset licence as unknown.
-5. Start the stack with `START_NIGHT_CITY.bat`.
-6. Run the read-only diagnostics script from PowerShell:
+4. If you need OCR, run `install-tesseract.bat` to install the separate Tesseract executable. The Python wrapper alone is not enough.
+5. For the Russian Piper voice, run `install-piper-irina.bat`. It asks before installing and downloads the ONNX voice locally. Read the model's licence notice first: the upstream repository is marked MIT, but the individual Irina model card reports the training dataset licence as unknown.
+6. Start the stack with `START_NIGHT_CITY.bat`.
+7. Run the diagnostics script from PowerShell:
 
    ```powershell
    .\scripts\verify_night_city.ps1
