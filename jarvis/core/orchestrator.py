@@ -994,7 +994,7 @@ class Orchestrator:
         # can arrive from copied chat text.
         lines = [
             line.strip()
-            for line in re.split(r"\r?\n|\\\\n", user_text or "")
+            for line in re.split(r"\r?\n|\\n", user_text or "")
             if line.strip()
         ]
         grouped: dict[str, list[tuple[int, str, list[str]]]] = {}
