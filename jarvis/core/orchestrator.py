@@ -1035,6 +1035,7 @@ class Orchestrator:
         self._active_agent, self._history = agent, []
         collected: list[str] = []
         tool_calls = successes = blocked = failures = 0
+        successful_tools: set[str] = set()
         hop_limit_reached = False
         try:
             prior = "\n\n".join(f"RESULT {i+1}:\n{v[:3000]}" for i, v in enumerate(prior_results))
@@ -1073,6 +1074,7 @@ class Orchestrator:
                             outcome = _specialist_tool_outcome(tc.name, ev)
                             if outcome == "success":
                                 successes += 1
+                                successful_tools.add(tc.name)
                             elif outcome == "blocked":
                                 blocked += 1
                             else:
@@ -1099,6 +1101,21 @@ class Orchestrator:
                 status = "COMPLETED"
             else:
                 status = "UNVERIFIED"
+
+            # A search-result list is discovery evidence, not evidence that
+            # requested facts were read from a source page.
+            if (
+                agent_name == "research"
+                and _research_task_requires_page_fetch(task)
+                and "web_search" in successful_tools
+                and "web_fetch" not in successful_tools
+                and status == "COMPLETED"
+            ):
+                status = "PARTIAL"
+                collected.append(
+                    "Research evidence incomplete: search results were found, "
+                    "but no source page was successfully fetched for the requested content."
+                )
 
             summary = "\n".join(collected).strip() or "No usable result or tool evidence."
             yield Event(EventKind.INFO, text=f"SPECIALIST {agent_name.upper()}: {status}",
@@ -2022,6 +2039,16 @@ class Orchestrator:
                 f"{history_text}</tool_result>"
             )
             self._history.append({"role": "user", "content": marker})
+
+
+def _research_task_requires_page_fetch(task: str) -> bool:
+    """Whether a research assignment explicitly depends on page contents."""
+    return bool(re.search(
+        r"(?i)\\b(?:facts?|content|contents|summari[sz]e|explain|read\\s+(?:the\\s+)?page|"
+        r"documentation|three\\s+facts|содержим\w*|факт\w*|прочитай|прочт\w*|"
+        r"перескаж\w*|объясн\w*|документац\w*)\\b",
+        task or "",
+    ))
 
 
 def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
