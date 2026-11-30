@@ -382,6 +382,6 @@ async def _emit_event(send, ev: Event, pending: dict[str, asyncio.Future]) -> No
     elif ev.kind is EventKind.ERROR:
         await send({"type": "error", "text": ev.text})
     elif ev.kind is EventKind.INFO:
-        await send({"type": "info", "text": ev.text})
+        # Preserve internal event metadata so the UI can route CRITIC and\n        # specialist traces without treating them as dialogue.\n        msg = {"type": "info", "text": ev.text}\n        msg.update(ev.payload or {})\n        await send(msg)
     elif ev.kind is EventKind.DONE:
         await send({"type": "done"})
