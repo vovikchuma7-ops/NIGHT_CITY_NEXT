@@ -460,6 +460,10 @@ export function stopSpeaking() {
   stopServerAudio();
   cancelStreamingTts();
   SYNTH?.cancel();
+  if (useStore.getState().orbState === "speaking") {
+    useStore.getState().setOrb("idle");
+  }
+  mic.onTtsEnd();
 }
 
 // --- STT (Server-side via MediaRecorder + /api/stt) ---
