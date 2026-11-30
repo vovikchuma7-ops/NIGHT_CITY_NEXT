@@ -969,7 +969,8 @@ class Orchestrator:
                 or str(item.get("data_url", "")).lower().startswith("data:image/")
             )
         ]
-        configured_model = str(getattr(self.cfg.model, "model", "") or "")
+        model_cfg = getattr(getattr(self, "cfg", None), "model", None)
+        configured_model = str(getattr(model_cfg, "model", "") or "")
         if image_attachments and not model_supports_vision(configured_model):
             answer = (
                 f"Текущая модель «{configured_model or 'не указана'}» не распознана "
