@@ -144,13 +144,12 @@ class JarvisWS {
       case "info": {
         // CRITIC is an internal quality-control trace, not user-facing dialogue.
         // Keep it available to Mission Log / subscribers without polluting chat.
-        const criticText = String(m.text || "").trim().replace(/^[*_\x60#>\s]+/, "");
+        const criticText = String(m.text || "").trim().replace(/^[*_\x60#>\\\s]+/, "");
         const isCritic =
           String(m.agent || "").toLowerCase() === "critic" ||
           String(m.payload?.agent || "").toLowerCase() === "critic" ||
-          (String(m.payload?.status || "").toLowerCase() === "needs_work" &&
-            String(m.payload?.review || "").length > 0) ||
-          /^CRITIC\b/i.test(criticText);
+          /\\bCRITIC\\s*\\((?:pass|needs_work|unavailable|unclear)\\)\\s*:/i.test(criticText) ||
+          /^CRITIC\\b/i.test(criticText);
         if (!isCritic) {
           st.pushChat({ id: nextId(), role: "info", text: m.text, ts: Date.now() });
         }
