@@ -36,7 +36,7 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         orch.agents.add(CodeAgent())
         orch._active_agent = None
         orch._history = []
-        orch.registry = SimpleNamespace(all_tools=lambda: [], get=lambda name: None)
+        orch.registry = SimpleNamespace(all_tools=lambda: [SimpleNamespace(name="write_file")], get=lambda name: None)
         orch.cfg = SimpleNamespace(A=SimpleNamespace(persona="NIGHT CITY"))
         orch.memory = FakeMemory()
         orch._system_prompt = lambda: "specialist system prompt"
