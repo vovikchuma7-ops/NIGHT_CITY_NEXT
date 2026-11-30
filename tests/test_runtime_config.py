@@ -54,3 +54,10 @@ def test_model_only_reply_does_not_claim_server_is_running():
     assert "В конфигурации NIGHT CITY указана модель" in answer
     assert "не подтверждает доступность сервера" in answer
     assert "Запущена модель" not in answer
+
+
+def test_greeting_does_not_claim_subsystems_are_ready_without_checks():
+    answer = core_reply("Привет", _cfg("http://localhost:11434/v1"))
+
+    assert answer == "На связи. Чем займёмся?"
+    assert "системы готовы" not in answer.lower()
