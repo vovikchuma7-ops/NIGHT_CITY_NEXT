@@ -501,9 +501,33 @@ class Orchestrator:
                     runtime_configuration[key] = value
         if registry is not None and callable(getattr(registry, "all_tools", None)):
             try:
-                runtime_configuration["registered_tools"] = len(registry.all_tools())
+                tool_objects = list(registry.all_tools())
+                runtime_configuration["registered_tools"] = len(tool_objects)
+                runtime_configuration["registered_tool_names"] = sorted(
+                    str(tool.name) for tool in tool_objects if getattr(tool, "name", None)
+                )
+                registered_by_plugin: dict[str, list[str]] = {}
+                for tool in tool_objects:
+                    plugin_name = str(getattr(tool, "plugin", "") or "").strip()
+                    tool_name = str(getattr(tool, "name", "") or "").strip()
+                    if plugin_name and tool_name:
+                        registered_by_plugin.setdefault(plugin_name, []).append(tool_name)
+                runtime_configuration["registered_tools_by_plugin"] = {
+                    name: sorted(names) for name, names in sorted(registered_by_plugin.items())
+                }
             except Exception:  # noqa: BLE001
-                pass
+                log.exception("could not capture registered tool evidence for CRITIC")
+        configured_plugins = getattr(cfg, "plugins", {}) or {}
+        if isinstance(configured_plugins, dict):
+            runtime_configuration["configured_plugin_status"] = {
+                str(name): {
+                    "enabled": bool(getattr(toggle, "enabled", False)),
+                    "registered_tools": runtime_configuration.get(
+                        "registered_tools_by_plugin", {}
+                    ).get(str(name), []),
+                }
+                for name, toggle in sorted(configured_plugins.items())
+            }
         if agents is not None and callable(getattr(agents, "names", None)):
             try:
                 runtime_configuration["registered_agents"] = agents.names()
@@ -520,8 +544,13 @@ class Orchestrator:
              "Ordinary greetings, identity questions, and simple informational chat do not "
              "require tool execution. Do not penalize the assistant for not calling a tool "
              "unless the user explicitly requested an action or verification that requires it. "
-             "Use runtime_configuration only as evidence of configured provider/model/endpoint "
-             "and registered capabilities, never as proof of live network reachability. "
+             "Use runtime_configuration only as evidence of configured provider/model/endpoint, "
+             "the exact registered_tool_names list, registered_tools_by_plugin, and " +
+              "configured_plugin_status. An enabled plugin is not proof its tools registered; " +
+              "a registered tool is not proof it executed. A disabled setting proves only " +
+              "that configuration state. Never claim a plugin is disabled or lacks tools " +
+              "unless the supplied status map supports that claim. These fields do not prove " +
+              "live network reachability. "
              "Only raise a finding when there is a concrete contradiction, unsupported claim "
              "beyond the supplied evidence scope, or unmet user requirement. "
              "Return first line exactly VERDICT: PASS or VERDICT: NEEDS_WORK, "
@@ -1160,6 +1189,28 @@ class Orchestrator:
                     "response_source": "live runtime configuration and registries",
                     "configured_model": str(getattr(getattr(self.cfg, "model", None), "model", "") or ""),
                     "registered_tools": len(self.registry.all_tools()),
+                    "registered_tool_names": sorted(str(tool.name) for tool in self.registry.all_tools()),
+                    "registered_tools_by_plugin": {
+                        plugin: sorted(
+                            str(tool.name) for tool in self.registry.all_tools()
+                            if str(getattr(tool, "plugin", "") or "") == plugin
+                        )
+                        for plugin in sorted({
+                            str(getattr(tool, "plugin", "") or "")
+                            for tool in self.registry.all_tools()
+                            if str(getattr(tool, "plugin", "") or "")
+                        })
+                    },
+                    "configured_plugin_status": {
+                        str(name): {
+                            "enabled": bool(getattr(toggle, "enabled", False)),
+                            "registered_tools": sorted(
+                                str(tool.name) for tool in self.registry.all_tools()
+                                if str(getattr(tool, "plugin", "") or "") == str(name)
+                            ),
+                        }
+                        for name, toggle in sorted((getattr(self.cfg, "plugins", {}) or {}).items())
+                    },
                     "registered_agents": len(self.agents.list()) if self.agents is not None else 0,
                 },
             )
