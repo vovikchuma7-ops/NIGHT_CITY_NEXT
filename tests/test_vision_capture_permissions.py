@@ -31,6 +31,9 @@ def test_webcam_capture_requires_dangerous_confirmation():
     assert permissions["webcam_see"] == "DANGEROUS"
 
 
-def test_non_capture_camera_status_remains_safe():
+def test_non_capture_operations_remain_read_only_or_confirmed():
     permissions = _tool_permissions()
     assert permissions["webcam_status"] == "SAFE"
+    assert permissions["ocr_image"] == "SAFE"
+    assert permissions["screenshot"] == "CAUTION"
+    assert permissions["screen_ocr"] == "CAUTION"
