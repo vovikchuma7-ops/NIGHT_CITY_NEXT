@@ -11,14 +11,11 @@ function isLegacyJarvisWakeWord(value: string): boolean {
 
 function customWakePattern(value: string, leadingOnly = false): RegExp {
   const phrase = normalizeWakeWord(value);
-  // STT can insert commas or sentence punctuation between spoken words.
-  // Escape each configured token first so its own punctuation stays literal.
-  const escaped = phrase.split(/[\\s,.:!?;，。！？、：；…—–-]+/)
+  // Treat punctuation between configured words as transcript separators,
+  // while keeping punctuation inside a token (for example Assistant+) literal.
+  const escaped = phrase.split(/[\s,.:!?;，。！？、：；…—–-]+/)
     .filter(Boolean)
-    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, "\\  const escaped = phrase.split(/\s+/)
-    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("[\\s,.:!?;，。！？、：；…—–-]+");
-"))
+    .map((token) => token.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"))
     .join("[\\s,.:!?;，。！？、：；…—–-]+");
   // Chinese/Japanese transcripts may join the wake phrase and command.
   // Other phrases need word boundaries to avoid matching inside words.
