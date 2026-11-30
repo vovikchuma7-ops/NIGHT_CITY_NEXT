@@ -404,18 +404,33 @@ def _services(req: Request):
     return s.cfg, s.orchestrator, s.registry, s.memory, s.agents
 
 
+def _model_configuration_status(cfg) -> dict:
+    """Describe model configuration without implying the endpoint is reachable."""
+    endpoint = (cfg.model.endpoint or "").strip()
+    model = (cfg.model.model or "").strip()
+    hostname = (urlparse(endpoint).hostname or "").lower()
+    local_endpoint = hostname in {"localhost", "127.0.0.1", "::1"}
+    credentials_configured = bool(cfg.model.api_key)
+    return {
+        "provider": cfg.model.provider,
+        "model": cfg.model.model,
+        "endpoint": cfg.model.endpoint,
+        # Local OpenAI-compatible servers such as Ollama do not require an API key.
+        "configured": bool(endpoint and model and (local_endpoint or credentials_configured)),
+        "endpoint_configured": bool(endpoint),
+        "credentials_configured": credentials_configured,
+        "local": local_endpoint,
+        "reachability_checked": False,
+    }
+
+
 @router.get("/health")
 async def health(request: Request):
     cfg, orch, registry, memory, agents = _services(request)
     return {
         "status": "online",
         "name": cfg.A.name,
-        "model": {
-            "provider": cfg.model.provider,
-            "model": cfg.model.model,
-            "endpoint": cfg.model.endpoint,
-            "configured": bool(cfg.model.api_key),
-        },
+        "model": _model_configuration_status(cfg),
         "image_model": getattr(getattr(cfg, "image_model", None), "selected", "flux2-klein"),
         "plugins": [p.name for p in registry.plugins()],
         "tools": len(registry.all_tools()),
