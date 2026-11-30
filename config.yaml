@@ -74,7 +74,7 @@ voice:
   # Keep Whisper unloaded until the first voice input; set true to preload.
   preload_stt: false
   # TTS preference order:
-  #   1. piper   — local Russian female Irina model (install-piper-irina.bat).
+  #   1. piper   — local Russian female Irina model (install-voice.bat).
   #   2. nvidia  — optional NVIDIA Riva cloud (requires credentials).
   #   3. edge    — optional online Russian female Svetlana voice.
   provider: piper
