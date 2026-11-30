@@ -179,10 +179,10 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
                 result = "Found 1 result: Official Ollama docs — https://ollama.com/docs"
             else:
                 result = (
-                    "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 200\\n"
-                    "REQUESTED_URL: https://ollama.com/docs\\n"
-                    "FINAL_URL: https://ollama.com/docs\\nCONTENT_CHARS: 120\\n"
-                    "EXTRACTED_TEXT_BEGIN\\nOllama docs page text with three facts.\\n"
+                    "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\n"
+                    "REQUESTED_URL: https://ollama.com/docs\n"
+                    "FINAL_URL: https://ollama.com/docs\nCONTENT_CHARS: 120\n"
+                    "EXTRACTED_TEXT_BEGIN\nOllama docs page text with three facts.\n"
                     "EXTRACTED_TEXT_END"
                 )
             orch._history.append({"role": "user", "content": result})
@@ -195,9 +195,9 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         orch._invoke_tool = fake_invoke
         events = [event async for event in orch._run_specialist_task(
             "research",
-            "Required registered tools, in order: web_search, web_fetch\\n"
+            "Required registered tools, in order: web_search, web_fetch\n"
             "Find official Ollama docs, fetch the returned URL and extract three facts.",
-            "1. Use web_search for official Ollama documentation.\\n"
+            "1. Use web_search for official Ollama documentation.\n"
             "2. Use web_fetch on the returned URL and extract three facts.",
             [],
         )]
