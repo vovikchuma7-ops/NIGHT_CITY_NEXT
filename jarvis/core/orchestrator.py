@@ -742,6 +742,11 @@ class Orchestrator:
             r"step\s+\d+|and then|once .*? finished|before .*? do|"
             r"сначала|затем|после этого|потом|также|наконец|перед тем как|"
             r"после завершения|шаг\s*\d+)\b", text, flags=re.IGNORECASE)
+        # Explicit numbered instructions are compound tasks even when they
+        # contain no transition words (e.g. "1. search; 2. cite; 3. explain").
+        numbered_steps = re.findall(r"(?m)^\s*\d+[.)]\s+", text)
+        if len(numbered_steps) >= 2:
+            return True
         verbs = re.findall(
             r"\b(?:create|build|write|edit|modify|fix|debug|test|run|install|search|"
             r"research|compare|analy[sz]e|inspect|check|find|read|update|organize|"
