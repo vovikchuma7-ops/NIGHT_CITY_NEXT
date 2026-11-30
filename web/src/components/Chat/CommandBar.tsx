@@ -21,6 +21,9 @@ export default function CommandBar() {
   const voiceEnabled = useStore((s) => s.voiceEnabled);
   const setVoiceEnabled = useStore((s) => s.setVoiceEnabled);
   const voiceProfile = useStore((s) => s.voiceProfile);
+  const orbState = useStore((s) => s.orbState);
+  const chat = useStore((s) => s.chat);
+  const isGenerating = orbState === "thinking" || chat.some((entry) => entry.streaming);
   const connected = useStore((s) => s.connected);
   const pending = useStore((s) => s.pendingAttachments);
   const addAttachment = useStore((s) => s.addAttachment);
@@ -242,6 +245,18 @@ export default function CommandBar() {
             {value.length > 0 ? `${value.length}` : "↵"}
           </span>
         </div>
+
+        {/* Stop current generation / tool task */}
+        {isGenerating && (
+          <button
+            onClick={() => wsClient.cancel()}
+            title="Остановить генерацию и текущую задачу"
+            aria-label="Остановить генерацию"
+            className="px-3 h-9 rounded-xl border border-jarvis-danger/55 text-jarvis-danger bg-jarvis-danger/10 hover:bg-jarvis-danger/20 text-mono text-[10px] uppercase tracking-[0.16em] transition-all shrink-0"
+          >
+            stop
+          </button>
+        )}
 
         {/* Send */}
         <button
