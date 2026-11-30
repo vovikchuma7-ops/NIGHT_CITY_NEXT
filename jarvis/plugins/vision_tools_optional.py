@@ -41,11 +41,8 @@ def register(registry):
     except ImportError:
         _cv_ok = False
 
-    model_name = str(getattr(cfg.model, "model", "")).lower()
-    _vision_model_ok = any(
-        marker in model_name
-        for marker in ("-vl", "vl:", "vision", "llava", "moondream", "pixtral", "minicpm-v", "internvl", "gemma3")
-    )
+    from ..core.model_capabilities import model_supports_vision
+    _vision_model_ok = model_supports_vision(getattr(cfg.model, "model", ""))
 
     @tool(
         name="screenshot",
