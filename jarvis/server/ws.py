@@ -386,6 +386,8 @@ async def _emit_event(send, ev: Event, pending: dict[str, asyncio.Future]) -> No
         # specialist traces without treating them as dialogue.
         msg = {"type": "info", "text": ev.text}
         msg.update(ev.payload or {})
+        if str(msg.get("agent", "")).lower() == "critic":
+            msg["suppress_chat"] = True
         await send(msg)
     elif ev.kind is EventKind.DONE:
         await send({"type": "done"})
