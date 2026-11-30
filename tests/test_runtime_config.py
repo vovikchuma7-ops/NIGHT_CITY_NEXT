@@ -2,7 +2,12 @@ from types import SimpleNamespace
 
 from jarvis.config import VoiceConfig
 from jarvis.core.responses import core_reply
-from jarvis.server.routes import TTSBody, _agent_runtime_info, _model_configuration_status
+from jarvis.server.routes import (
+    TTSBody,
+    _agent_runtime_info,
+    _filter_whisper_hallucination,
+    _model_configuration_status,
+)
 
 
 def _cfg(endpoint: str, api_key: str = ""):
@@ -122,3 +127,10 @@ def test_agent_api_distinguishes_policy_from_live_tool_availability():
 def test_voice_fallback_defaults_to_russian_female():
     assert VoiceConfig().edge_voice == "ru-RU-SvetlanaNeural"
     assert TTSBody(text="test").voice == "ru-RU-SvetlanaNeural"
+
+
+def test_local_stt_filter_drops_common_russian_whisper_outros():
+    assert _filter_whisper_hallucination("Спасибо за просмотр") == ""
+    assert _filter_whisper_hallucination("Подписывайтесь на канал") == ""
+    assert _filter_whisper_hallucination("Хм...") == ""
+    assert _filter_whisper_hallucination("Запусти Ollama") == "Запусти Ollama"
