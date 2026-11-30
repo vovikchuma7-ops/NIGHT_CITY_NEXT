@@ -490,7 +490,7 @@ const BARGE_IN_MULTIPLIER = 3.2;       // voice must exceed baseline * this
 const BARGE_IN_FLOOR      = 0.12;      // and clear this absolute level
 const BARGE_IN_SUSTAIN_MS = 220;       // for this long, continuously
 // Stop words that cut TTS when heard during a cancel-probe.
-const CANCEL_RE = /\b(?:cancel|nevermind|never\s*mind|shut\s*up|stop(?:\s+(?:talking|speaking))?|be\s+quiet|quiet|enough|hush)\b/i;
+const CANCEL_RE = /(?:^|[^\\p{L}\\p{N}_])(?:cancel|nevermind|never\\s*mind|shut\\s*up|stop(?:\\s+(?:talking|speaking))?|be\\s+quiet|quiet|enough|hush|отмена|отмени|стоп|хватит|замолчи|перестань(?:\\s+(?:говорить|озвучивать))?)(?=$|[^\\p{L}\\p{N}_])/iu;
 const CANCEL_PROBE_MS = 1600;          // how long to listen for the stop word
 
 // Whisper hallucinations to suppress (mirror of server filter).
@@ -505,7 +505,7 @@ const FOLLOWUP_REPLY_MS = 20_000;
 // Buffer submissions this long and join consecutive clips into ONE chat, so a
 // mid-sentence pause doesn't fire twice (the 2nd request cancelling the 1st).
 const STT_COALESCE_MS = 800;
-const SLEEP_PHRASES = /\b(?:stop listening|go to sleep|jarvis stop|sleep mode|nevermind|never mind|that's all|that is all)\b/i;
+const SLEEP_PHRASES = /(?:^|[^\\p{L}\\p{N}_])(?:stop listening|go to sleep|jarvis stop|sleep mode|nevermind|never mind|that's all|that is all|перестань слушать|прекрати слушать|не слушай|режим сна|спящий режим|выключи микрофон)(?=$|[^\\p{L}\\p{N}_])/iu;
 
 export class JarvisMic {
   private analyser: AnalyserNode | null = null;
