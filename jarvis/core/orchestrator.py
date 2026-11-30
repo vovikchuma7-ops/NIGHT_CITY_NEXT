@@ -673,16 +673,17 @@ class Orchestrator:
         groups = [
             ("Файлы", {"list_dir", "read_file", "write_file", "append_file", "search_files", "mkdir", "copy", "move", "delete", "stat"}),
             ("Код и разработка", {"run_python", "run_python_file", "run_node", "code_debug_loop", "pip_install", "npm_install", "scan_project"}),
-            ("Windows и система", {"run_shell", "run_powershell", "system_status", "list_processes", "network_info", "battery", "gpu_info", "disk_usage", "kill_process"}),
-            ("Память", {"remember", "add_note", "search_memory", "forget_memory"}),
-            ("Интернет и поиск", {"web_search", "web_fetch", "image_search", "video_search", "open_inline"}),
+            ("Windows и система", {"run_shell", "run_powershell", "which", "env_var", "system_status", "list_processes", "network_info", "battery", "gpu_info", "disk_usage", "kill_process"}),
+            ("Память", {"remember", "recall", "forget", "list_prefs", "add_note", "list_notes", "search_memory", "set_path", "get_path", "list_paths", "record_tool", "list_tools", "add_fix", "lookup_fix", "top_commands", "memory_galaxy"}),
+            ("Интернет и поиск", {"web_search", "web_fetch", "image_search", "video_search", "open_inline", "media_show"}),
             ("Изображения и медиа", {"image_generate", "image_to_3d", "text_to_3d", "media_show"}),
-            ("Камера и зрение", {"webcam_show", "webcam_snapshot", "screen_capture", "ocr_image"}),
+            ("Камера и зрение", {"screenshot", "ocr_image", "screen_ocr", "webcam_status", "webcam_snapshot", "webcam_see", "analyze_image"}),
             ("Голос", {"speak", "listen", "microphone_status", "transcribe_audio"}),
             ("Браузер", {"browser_open", "browser_search", "browser_current", "browser_page_text", "browser_click_text", "browser_type", "browser_press", "browser_screenshot", "browser_close"}),
         ]
         if asks_capabilities:
             lines.append("По текущему реестру подключены инструменты:")
+            lines.append(f"Всего зарегистрировано инструментов: **{len(tool_names)}**.")
             found = False
             for label, candidates in groups:
                 active = sorted(tool_names & candidates)
@@ -697,6 +698,12 @@ class Orchestrator:
             except Exception:  # noqa: BLE001
                 log.exception("could not read live agent registry for capability reply")
                 agents = []
+            voice_cfg = getattr(cfg, "voice", None)
+            if voice_cfg is not None:
+                lines.append(
+                    "В интерфейсе предусмотрены голосовой ввод и озвучивание; их готовность "
+                    "зависит от установленных Whisper/Piper, наличия голосовой модели и микрофона."
+                )
             if agents:
                 names = ", ".join(str(agent.name) for agent in agents)
                 lines.append(f"Зарегистрировано ролей-агентов: **{len(agents)}** ({names}). Это роли одного оркестратора, а не отдельные модели.")
