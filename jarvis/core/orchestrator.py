@@ -639,7 +639,9 @@ class Orchestrator:
         ))
         asks_capabilities = bool(re.search(
             r"что\s+ты\s+умеешь|что\s+можешь|какие\s+(?:у\s+тебя\s+)?возможност|"
-            r"чем\s+можешь\s+помочь|список\s+возможностей|what\s+can\s+you\s+do|"
+            r"назови\s+(?:свои\s+)?(?:основные\s+)?возможност|основные\s+возможност|"
+            r"какие\s+инструменты|инструменты\s+(?:реально\s+)?доступны|"
+            r"что\s+(?:включено|отключено)|чем\s+можешь\s+помочь|список\s+возможностей|what\s+can\s+you\s+do|"
             r"your\s+capabilities",
             text, re.IGNORECASE,
         ))
@@ -707,10 +709,33 @@ class Orchestrator:
             if agents:
                 names = ", ".join(str(agent.name) for agent in agents)
                 lines.append(f"Зарегистрировано ролей-агентов: **{len(agents)}** ({names}). Это роли одного оркестратора, а не отдельные модели.")
+            # Report plugin state from configuration and the live tool registry.
+            configured_plugins = getattr(cfg, "plugins", {}) or {}
+            active_plugin_names = {
+                str(getattr(tool, "plugin", "") or "").strip()
+                for tool in tools if str(getattr(tool, "plugin", "") or "").strip()
+            }
+            enabled_plugins = sorted(
+                name for name, toggle in configured_plugins.items()
+                if bool(getattr(toggle, "enabled", False))
+            )
+            disabled_plugins = sorted(
+                name for name, toggle in configured_plugins.items()
+                if not bool(getattr(toggle, "enabled", False))
+            )
+            active_configured = sorted(set(enabled_plugins) & active_plugin_names)
+            enabled_without_tools = sorted(set(enabled_plugins) - active_plugin_names)
+            lines.append("Плагины с зарегистрированными инструментами: " +
+                         (", ".join(active_configured) if active_configured else "не подтверждены по реестру инструментов") + ".")
+            lines.append("Отключены настройкой: " +
+                         (", ".join(disabled_plugins) if disabled_plugins else "нет отключённых записей в конфигурации") + ".")
+            if enabled_without_tools:
+                lines.append("Включены в конфигурации, но не имеют зарегистрированных инструментов: " +
+                             ", ".join(enabled_without_tools) + ".")
             lines.append(
                 "Реальные действия зависят от включённых плагинов, доступных зависимостей "
                 "и прав безопасности. Для опасных операций система запросит подтверждение; "
-                "я не считаю инструмент доступным только потому, что он упомянут в документации."
+                "инструмент считается доступным только если он зарегистрирован в текущем реестре."
             )
         return "\n".join(lines)
 
