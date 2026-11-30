@@ -51,6 +51,8 @@ class NightCityIdentityTests(unittest.TestCase):
         self.assertIn("11", answer)
         self.assertNotIn("Интернет и поиск", answer)
         self.assertNotIn("Браузер", answer)
+        self.assertIn("Голосовые инструменты агента сейчас не зарегистрированы", answer)
+        self.assertNotIn("В интерфейсе предусмотрены голосовой ввод", answer)
 
     def test_identity_helper_ignores_unrelated_questions(self):
         orch = Orchestrator.__new__(Orchestrator)
