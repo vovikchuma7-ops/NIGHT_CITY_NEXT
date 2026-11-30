@@ -651,9 +651,11 @@ class Orchestrator:
         result = []
         for agent in self.agents.list():
             allowlist = getattr(agent, "tool_allowlist", None)
-            if agent.name in allowed and allowlist and any(
-                tool_name in available_tools for tool_name in allowlist
-            ):
+            has_live_tools = (
+                bool(available_tools) if allowlist is None
+                else any(tool_name in available_tools for tool_name in allowlist)
+            )
+            if agent.name in allowed and has_live_tools:
                 result.append(agent.name)
         return result
 
