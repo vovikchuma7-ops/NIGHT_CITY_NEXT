@@ -141,6 +141,47 @@ class Orchestrator:
             f"permission_mode={self.cfg.permissions.mode}."
         )
         persona = "\n\n".join([persona, runtime])
+
+        # Make the live agent registry visible to the main assistant on every
+        # turn. The registry is authoritative: enabled agents are listed with
+        # their actual descriptions; unavailable registry data is never guessed.
+        agents = getattr(self, "agents", None)
+        if agents is not None and callable(getattr(agents, "list", None)):
+            try:
+                registered_agents = agents.list()
+                if registered_agents:
+                    roster = [
+                        f"- {agent.name}: {agent.description}"
+                        for agent in registered_agents
+                    ]
+                    agent_context = (
+                        "Registered NIGHT CITY agents (live runtime registry; "
+                        "these are role/persona agents, not separate model servers):\\n"
+                        + "\\n".join(roster)
+                        + "\\nWhen asked about agents, explain these registered roles "
+                        "using this list. Do not claim that agents do not exist, and do "
+                        "not substitute unrelated JARVIS tools or memory functions."
+                    )
+                else:
+                    agent_context = (
+                        "Registered NIGHT CITY agents: the live registry is available "
+                        "and currently contains no enabled agents. Do not invent roles."
+                    )
+                persona = "\\n\\n".join([persona, agent_context])
+            except Exception:  # noqa: BLE001
+                log.exception("could not read live agent registry for system prompt")
+                persona = "\\n\\n".join([
+                    persona,
+                    "The live agent registry could not be read for this turn. "
+                    "Do not guess which agents are registered.",
+                ])
+        else:
+            persona = "\\n\\n".join([
+                persona,
+                "The live agent registry is unavailable in this runtime context. "
+                "Do not guess or claim a specific agent roster.",
+            ])
+
         if self._active_agent and self._active_agent.system_prompt:
             persona = "\n\n".join(
                 [
