@@ -40,6 +40,21 @@ class AgentPromptRegressionTests(unittest.TestCase):
 
 
 class AgentRuntimeRegressionTests(unittest.TestCase):
+    def test_compound_tool_execution_request_bypasses_capability_fast_path(self):
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.agents = SimpleNamespace(list=lambda: [])
+        orch._active_agent = None
+        request = (
+            "ПРОВЕРКА РЕАЛЬНОГО ВЫПОЛНЕНИЯ — ФИНАЛЬНЫЙ ТЕСТ.\\n"
+            "Выполни три действия строго по порядку.\\n"
+            "1. Используй web_search и найди официальный сайт документации Ollama.\\n"
+            "2. Возьми URL из найденного результата и передай его в web_fetch.\\n"
+            "3. Используй run_python для вычисления 12345 * 6789.\\n"
+            "Покажи, какие инструменты действительно запускались."
+        )
+        self.assertTrue(orch._should_use_hybrid(request))
+        self.assertIsNone(orch._self_capability_reply(request))
+
     def test_agent_roster_answer_uses_live_registry_and_live_tool_availability(self):
         agents = [
             SimpleNamespace(
