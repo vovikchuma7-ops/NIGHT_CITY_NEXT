@@ -11,13 +11,14 @@ Providers:
 """
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
 import re
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
 
@@ -270,15 +271,40 @@ def register(registry):
             "Sec-Fetch-User": "?1",
             "Upgrade-Insecure-Requests": "1",
         }
+        requested_url = _unwrap_bing_redirect(url)
         try:
             async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=headers) as c:
-                r = await c.get(url)
+                r = await c.get(requested_url)
+            final_url = str(r.url)
             if r.status_code >= 400:
-                return f"[web_fetch: HTTP {r.status_code} for {url} — site blocked the fetch]"
-            text = _html_to_text(r.text)
-            return text[:max_chars] if text else f"[web_fetch: empty body for {url}]"
+                return (
+                    f"WEB_FETCH_EVIDENCE\nHTTP_STATUS: {r.status_code}\n"
+                    f"REQUESTED_URL: {requested_url}\nFINAL_URL: {final_url}\n"
+                    f"CONTENT_CHARS: 0\nFETCH_ERROR: HTTP {r.status_code}"
+                )
+            page_text = _html_to_text(r.text)
+            if not page_text:
+                return (
+                    f"WEB_FETCH_EVIDENCE\nHTTP_STATUS: {r.status_code}\n"
+                    f"REQUESTED_URL: {requested_url}\nFINAL_URL: {final_url}\n"
+                    f"CONTENT_CHARS: 0\nFETCH_ERROR: empty readable page"
+                )
+            excerpt = page_text[:max(0, min(int(max_chars), 30000))]
+            return (
+                "WEB_FETCH_EVIDENCE\n"
+                f"HTTP_STATUS: {r.status_code}\n"
+                f"REQUESTED_URL: {requested_url}\n"
+                f"FINAL_URL: {final_url}\n"
+                f"CONTENT_CHARS: {len(page_text)}\n"
+                "EXTRACTED_TEXT_BEGIN\n"
+                f"{excerpt}\n"
+                "EXTRACTED_TEXT_END"
+            )
         except httpx.HTTPError as e:
-            return f"[web_fetch: network error for {url}: {e}]"
+            return (
+                f"WEB_FETCH_EVIDENCE\nREQUESTED_URL: {requested_url}\n"
+                f"CONTENT_CHARS: 0\nFETCH_ERROR: {type(e).__name__}: {e}"
+            )
 
     registry.add_pending("web_tools")
     registry.register_plugin(PluginInfo(
@@ -368,6 +394,29 @@ def _favicon(url: str) -> str:
     if not h:
         return ""
     return f"https://www.google.com/s2/favicons?sz=64&domain={quote(h)}"
+
+
+def _unwrap_bing_redirect(url: str) -> str:
+    """Resolve Bing tracking URLs to their destination before fetching."""
+    try:
+        parsed = urlparse(url)
+        if parsed.netloc.lower() not in {"bing.com", "www.bing.com"} or not parsed.path.startswith("/ck/a"):
+            return url
+        params = parse_qs(parsed.query)
+        raw = (params.get("u") or params.get("url") or [""])[0]
+        if not raw:
+            return url
+        decoded = unquote(raw)
+        if decoded.startswith("a1"):
+            token = decoded[2:]
+            token += "=" * (-len(token) % 4)
+            try:
+                decoded = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                return url
+        return decoded if decoded.startswith(("https://", "http://")) else url
+    except Exception:  # noqa: BLE001
+        return url
 
 
 async def _bing_text(query: str, n: int) -> list[dict]:
