@@ -61,3 +61,12 @@ def test_greeting_does_not_claim_subsystems_are_ready_without_checks():
 
     assert answer == "На связи. Чем займёмся?"
     assert "системы готовы" not in answer.lower()
+
+
+def test_russian_language_model_question_uses_configured_model_reply():
+    answer = core_reply("Какая языковая модель сейчас отвечает?", _cfg(
+        "http://localhost:11434/v1"
+    ))
+
+    assert "В конфигурации NIGHT CITY указана модель qwen3:4b" in answer
+    assert "не подтверждает доступность сервера" in answer
