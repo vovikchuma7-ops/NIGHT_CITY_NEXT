@@ -1365,13 +1365,13 @@ class Orchestrator:
                 )
                 detail = str(record.get("result", "")).strip()
                 if detail:
-                    lines.append("  Последние данные: " + detail[:900].replace("\\n", " "))
+                    lines.append("  Последние данные: " + detail[:900].replace("\n", " "))
             lines.extend([
                 "",
                 "Незавершённые действия не объявляются выполненными. "
                 "Для PASS нужны успешные результаты всех обязательных инструментов.",
             ])
-            final_text = "\\n".join(lines)
+            final_text = "\n".join(lines)
 
         if critic_event.payload.get("status") == "needs_work" and not incomplete_records:
             retry_messages = synthesis_messages + [
@@ -2267,8 +2267,8 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
     # A successful tool invocation is not a successful page retrieval:
     # require a 2xx status, non-empty extracted text, and the closing marker.
     if tool_name == "web_fetch":
-        status = re.search(r"(?im)^HTTP_STATUS:\\s*(\\d{3})\\s*$", result)
-        chars = re.search(r"(?im)^CONTENT_CHARS:\\s*(\\d+)\\s*$", result)
+        status = re.search(r"(?im)^HTTP_STATUS:\s*(\d{3})\s*$", result)
+        chars = re.search(r"(?im)^CONTENT_CHARS:\s*(\d+)\s*$", result)
         if (
             not result.startswith("WEB_FETCH_EVIDENCE")
             or not status
