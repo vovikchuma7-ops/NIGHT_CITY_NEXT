@@ -764,7 +764,14 @@ class Orchestrator:
         # Operational multi-step requests can mention "which tools were actually
         # run" or similar phrases. Do not let the broad capability-question
         # fast path swallow those requests before MANAGER and specialists run.
-        if self._should_use_hybrid(text):
+        # Unit tests and lightweight callers may construct Orchestrator via
+        # __new__ without initializing the runtime registries. In that case,
+        # keep the capability helper side-effect-free and use the normal path.
+        if (
+            getattr(self, "agents", None) is not None
+            and getattr(self, "_active_agent", None) is None
+            and self._should_use_hybrid(text)
+        ):
             return None
         asks_identity = bool(re.search(
             r"\b(?:какая\s+(?:языковая\s+)?модель|назови\s+(?:свою\s+)?модель|"
