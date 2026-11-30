@@ -30,7 +30,9 @@ function customWakePattern(value: string, leadingOnly = false): RegExp {
   );
 }
 
-// --- Fuzzy wake-word detection ----------------------------------------------
+// --- Legacy JARVIS fuzzy wake-word detection --------------------------------
+// Enabled only when the user explicitly configures "Hey JARVIS". The NIGHT
+// CITY default uses its exact configured phrase instead of waking on JARVIS.
 // Whisper often mishears "jarvis" as jorvis / jervis / jurvis / charvis /
 // jarvus / javis / jarvises / yarvis / harvis ... We accept any token that
 // is close enough by either:
