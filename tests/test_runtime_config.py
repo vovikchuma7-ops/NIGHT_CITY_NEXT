@@ -68,7 +68,7 @@ def test_russian_language_model_question_uses_configured_model_reply():
         "http://localhost:11434/v1"
     ))
 
-    assert "В конфигурации NIGHT CITY указана модель qwen3:4b" in answer
+    assert "В конфигурации NIGHT CITY указана модель `qwen3:4b`" in answer
     assert "не подтверждает доступность сервера" in answer
 
 
