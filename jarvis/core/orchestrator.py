@@ -1348,7 +1348,32 @@ class Orchestrator:
                 critic_event.payload.update(status="needs_work",
                     review="VERDICT: NEEDS_WORK\nDeterministic gate: delegated task not COMPLETED.")
         yield critic_event
-        if critic_event.payload.get("status") == "needs_work":
+        incomplete_records = [r for r in records if r["status"] != "COMPLETED"]
+        if incomplete_records:
+            # Do not let a small local model turn partial specialist evidence
+            # into a success narrative. The deterministic audit is authoritative.
+            lines = [
+                "Задача выполнена НЕ полностью. Итоговый статус: NEEDS_WORK.",
+                "",
+                "Статусы делегированных задач:",
+            ]
+            for record in incomplete_records:
+                lines.append(
+                    f"- {record['agent'].upper()}: {record['status']}. "
+                    f"Подтверждённые вызовы инструментов: {record.get('tool_calls', 0)}; "
+                    f"успешные результаты: {record.get('tool_successes', 0)}."
+                )
+                detail = str(record.get("result", "")).strip()
+                if detail:
+                    lines.append("  Последние данные: " + detail[:900].replace("\\n", " "))
+            lines.extend([
+                "",
+                "Незавершённые действия не объявляются выполненными. "
+                "Для PASS нужны успешные результаты всех обязательных инструментов.",
+            ])
+            final_text = "\\n".join(lines)
+
+        if critic_event.payload.get("status") == "needs_work" and not incomplete_records:
             retry_messages = synthesis_messages + [
                 {"role": "assistant", "content": final_text},
                 {"role": "user", "content": "CRITIC REVIEW:\n"
@@ -2237,6 +2262,24 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
     lowered = result.casefold()
     if "timed out" in lowered or "timeout after" in lowered:
         return "failure"
+
+    # web_fetch returns a structured evidence envelope even for HTTP errors.
+    # A successful tool invocation is not a successful page retrieval:
+    # require a 2xx status, non-empty extracted text, and the closing marker.
+    if tool_name == "web_fetch":
+        status = re.search(r"(?im)^HTTP_STATUS:\\s*(\\d{3})\\s*$", result)
+        chars = re.search(r"(?im)^CONTENT_CHARS:\\s*(\\d+)\\s*$", result)
+        if (
+            not result.startswith("WEB_FETCH_EVIDENCE")
+            or not status
+            or not 200 <= int(status.group(1)) < 300
+            or not chars
+            or int(chars.group(1)) <= 0
+            or "EXTRACTED_TEXT_BEGIN" not in result
+            or "EXTRACTED_TEXT_END" not in result
+            or "FETCH_ERROR:" in result
+        ):
+            return "failure"
 
     # Existing shell/code tools report process exit status in their text result.
     if tool_name in {
