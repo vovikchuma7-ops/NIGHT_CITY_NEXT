@@ -72,16 +72,17 @@ Show-Result "Whisper Python package" ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -
 # Check the built frontend.
 Show-Result "Built frontend" (Test-Path (Join-Path $Root "web\dist\index.html")) "web\dist\index.html"
 
-# Run backend tests if pytest is installed; do not install or modify dependencies.
+# Run backend tests if pytest is installed; suppress bytecode and pytest cache output.
+$env:PYTHONDONTWRITEBYTECODE = "1"
 & $Python -m pytest --version *> $null
 if ($LASTEXITCODE -eq 0) {
     Write-Host ""
     Write-Host "Running backend tests..."
-    & $Python -m pytest -q tests
+    & $Python -m pytest -p no:cacheprovider -q tests
     Show-Result "Backend test suite" ($LASTEXITCODE -eq 0)
 } else {
     Show-Result "Backend tests" $false "pytest is not installed in the virtual environment"
 }
 
 Write-Host ""
-Write-Host "Verification finished. This script did not install packages or change project files."
+Write-Host "Verification finished. This script did not install packages or change project configuration or local runtime data."
