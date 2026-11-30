@@ -203,6 +203,8 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
         ("image_search", "image search: no results for 'x'"),
         ("video_search", "video search failed: timeout"),
         ("web_fetch", "[web_fetch: HTTP 403 for https://example.test — site blocked the fetch]"),
+        ("web_fetch", "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 403\\nREQUESTED_URL: https://example.test\\nFINAL_URL: https://example.test\\nCONTENT_CHARS: 0\\nFETCH_ERROR: HTTP 403"),
+        ("web_fetch", "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 200\\nREQUESTED_URL: https://example.test\\nFINAL_URL: https://example.test\\nCONTENT_CHARS: 0\\nFETCH_ERROR: empty readable page"),
         ("listen", "no microphone available: device not found"),
     ]
     for tool_name, result in failures:
@@ -215,6 +217,20 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
         payload={"ok": True},
     )
     assert _specialist_tool_outcome("web_search", successful) == "success"
+
+    fetched = Event(
+        EventKind.TOOL_RESULT,
+        text=(
+            "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 200\\n"
+            "REQUESTED_URL: https://ollama.com/docs\\n"
+            "FINAL_URL: https://ollama.com/docs\\n"
+            "CONTENT_CHARS: 1234\\n"
+            "EXTRACTED_TEXT_BEGIN\\nOllama documentation text\\n"
+            "EXTRACTED_TEXT_END"
+        ),
+        payload={"ok": True},
+    )
+    assert _specialist_tool_outcome("web_fetch", fetched) == "success"
 
 
 if __name__ == "__main__":
