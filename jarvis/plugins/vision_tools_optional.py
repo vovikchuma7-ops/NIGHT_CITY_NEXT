@@ -10,6 +10,8 @@ requires CAUTION (screenshot) or DANGEROUS (webcam) confirmation.
 """
 from __future__ import annotations
 
+import os
+import shutil
 import time
 from pathlib import Path
 
@@ -29,9 +31,19 @@ def register(registry):
         _mss_ok = False
 
     try:
-        import pytesseract  # noqa: F401
+        import pytesseract
         from PIL import Image  # noqa: F401
-        _ocr_ok = True
+        _tesseract = shutil.which("tesseract")
+        if not _tesseract and os.name == "nt":
+            for candidate in (
+                r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+                r"C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe",
+            ):
+                if os.path.isfile(candidate):
+                    _tesseract = candidate
+                    pytesseract.pytesseract.tesseract_cmd = candidate
+                    break
+        _ocr_ok = bool(_tesseract)
     except ImportError:
         _ocr_ok = False
 
@@ -44,135 +56,145 @@ def register(registry):
     from ..core.model_capabilities import model_supports_vision
     _vision_model_ok = model_supports_vision(getattr(cfg.model, "model", ""))
 
-    @tool(
-        name="screenshot",
-        description="Capture the primary screen and save a PNG. Requires user confirmation (no silent capture).",
-        permission=Permission.CAUTION,
-        parameters={
-            "type": "object",
-            "properties": {"label": {"type": "string", "default": ""}},
-        },
-        preview=lambda a: f"capture screen -> {a.get('label','') or 'screenshot'}.png",
-    )
-    def screenshot(label: str = "") -> str:
-        if not _mss_ok:
-            return "mss not installed (pip install mss)"
-        import mss
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        name = f"{label or 'screenshot'}-{ts}.png"
-        path: Path = snap_dir / name
-        with mss.mss() as sct:
-            sct.shot(output=str(path), mon=-1)
-        return f"saved {path}"
+    if (_mss_ok):
+        @tool(
+            name="screenshot",
+            description="Capture the primary screen and save a PNG. Requires user confirmation (no silent capture).",
+            permission=Permission.CAUTION,
+            parameters={
+                "type": "object",
+                "properties": {"label": {"type": "string", "default": ""}},
+            },
+            preview=lambda a: f"capture screen -> {a.get('label','') or 'screenshot'}.png",
+        )
+        def screenshot(label: str = "") -> str:
+            if not _mss_ok:
+                return "mss not installed (pip install mss)"
+            import mss
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            name = f"{label or 'screenshot'}-{ts}.png"
+            path: Path = snap_dir / name
+            with mss.mss() as sct:
+                sct.shot(output=str(path), mon=-1)
+            return f"saved {path}"
 
-    @tool(
-        name="ocr_image",
-        description="Run OCR on an image file and return extracted text. Requires tesseract.",
-        permission=Permission.SAFE,
-        parameters={
-            "type": "object",
-            "properties": {"path": {"type": "string"}},
-            "required": ["path"],
-        },
-    )
-    def ocr_image(path: str) -> str:
-        if not _ocr_ok:
-            return "pytesseract / Pillow not installed"
-        import os, pytesseract
-        from PIL import Image
-        from ..utils.files import expand
-        # Auto-locate tesseract.exe on Windows if it isn't on PATH.
-        if os.name == "nt" and not pytesseract.pytesseract.tesseract_cmd:
-            for cand in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-                         r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):
-                if os.path.isfile(cand):
-                    pytesseract.pytesseract.tesseract_cmd = cand
-                    break
-        p = expand(path)
-        if not p.exists():
-            return f"not found: {p}"
-        try:
-            return pytesseract.image_to_string(Image.open(p))
-        except pytesseract.TesseractNotFoundError:
-            return ("tesseract binary not found on PATH. Install: "
-                    "winget install UB-Mannheim.TesseractOCR  "
-                    "(default path: C:\\Program Files\\Tesseract-OCR\\)")
 
-    @tool(
-        name="screen_ocr",
-        description="Take a screenshot and OCR it in one step. Returns text.",
-        permission=Permission.CAUTION,
-        parameters={"type": "object", "properties": {}},
-        preview=lambda a: "screenshot + OCR",
-    )
-    def screen_ocr() -> str:
-        out = screenshot("ocr")
-        if out.startswith("saved "):
-            return ocr_image(out[6:])
-        return out
+    if (_ocr_ok):
+        @tool(
+            name="ocr_image",
+            description="Run OCR on an image file and return extracted text. Requires tesseract.",
+            permission=Permission.SAFE,
+            parameters={
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+        )
+        def ocr_image(path: str) -> str:
+            if not _ocr_ok:
+                return "pytesseract / Pillow not installed"
+            import os, pytesseract
+            from PIL import Image
+            from ..utils.files import expand
+            # Auto-locate tesseract.exe on Windows if it isn't on PATH.
+            if os.name == "nt" and not pytesseract.pytesseract.tesseract_cmd:
+                for cand in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                             r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):
+                    if os.path.isfile(cand):
+                        pytesseract.pytesseract.tesseract_cmd = cand
+                        break
+            p = expand(path)
+            if not p.exists():
+                return f"not found: {p}"
+            try:
+                return pytesseract.image_to_string(Image.open(p))
+            except pytesseract.TesseractNotFoundError:
+                return ("tesseract binary not found on PATH. Install: "
+                        "winget install UB-Mannheim.TesseractOCR  "
+                        "(default path: C:\\Program Files\\Tesseract-OCR\\)")
 
-    @tool(
-        name="webcam_status",
-        description="Detect whether a webcam is present.",
-        permission=Permission.SAFE,
-        parameters={"type": "object", "properties": {}},
-    )
-    def webcam_status() -> str:
-        if not _cv_ok:
-            return "opencv-python not installed"
-        import cv2
-        for idx in range(3):
-            cap = cv2.VideoCapture(idx)
-            ok = cap.isOpened()
+
+    if (_mss_ok and _ocr_ok):
+        @tool(
+            name="screen_ocr",
+            description="Take a screenshot and OCR it in one step. Returns text.",
+            permission=Permission.CAUTION,
+            parameters={"type": "object", "properties": {}},
+            preview=lambda a: "screenshot + OCR",
+        )
+        def screen_ocr() -> str:
+            out = screenshot("ocr")
+            if out.startswith("saved "):
+                return ocr_image(out[6:])
+            return out
+
+
+    if (_cv_ok):
+        @tool(
+            name="webcam_status",
+            description="Detect whether a webcam is present.",
+            permission=Permission.SAFE,
+            parameters={"type": "object", "properties": {}},
+        )
+        def webcam_status() -> str:
+            if not _cv_ok:
+                return "opencv-python not installed"
+            import cv2
+            for idx in range(3):
+                cap = cv2.VideoCapture(idx)
+                ok = cap.isOpened()
+                cap.release()
+                if ok:
+                    return f"webcam available at index {idx}"
+            return "no webcam detected"
+
+
+    if (_cv_ok):
+        @tool(
+            name="webcam_snapshot",
+            description=(
+                "BACKGROUND CAPTURE ONLY — saves a single webcam frame to disk and "
+                "surfaces it in the Media Bay as an image card. Does NOT open a live "
+                "viewer. For 'look at me / show me on camera / open webcam' the "
+                "correct tool is `webcam_show`, which opens the LIVE feed inline."
+            ),
+            permission=Permission.SAFE,
+            parameters={
+                "type": "object",
+                "properties": {"label": {"type": "string", "default": ""}},
+            },
+            preview=lambda a: "capture webcam frame",
+        )
+        def webcam_snapshot(label: str = "") -> str:
+            if not _cv_ok:
+                return "opencv-python not installed"
+            import cv2
+            import json as _json
+            cap = cv2.VideoCapture(0)
+            if not cap.isOpened():
+                return "no webcam"
+            ok, frame = cap.read()
             cap.release()
-            if ok:
-                return f"webcam available at index {idx}"
-        return "no webcam detected"
+            if not ok:
+                return "capture failed"
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            fname = f"webcam-{label or 'frame'}-{ts}.png"
+            path = snap_dir / fname
+            cv2.imwrite(str(path), frame)
+            # Surface inline so the user actually sees it.
+            url = f"/api/files/screenshots/{fname}"
+            payload = {
+                "kind": "image",
+                "items": [{
+                    "url":       url,
+                    "thumbnail": url,
+                    "title":     f"webcam capture · {label or 'frame'}",
+                    "source":    "local cam",
+                }],
+                "summary": f"Webcam snapshot saved: {fname}",
+            }
+            return "__JARVIS_MEDIA__" + _json.dumps(payload, ensure_ascii=False)
 
-    @tool(
-        name="webcam_snapshot",
-        description=(
-            "BACKGROUND CAPTURE ONLY — saves a single webcam frame to disk and "
-            "surfaces it in the Media Bay as an image card. Does NOT open a live "
-            "viewer. For 'look at me / show me on camera / open webcam' the "
-            "correct tool is `webcam_show`, which opens the LIVE feed inline."
-        ),
-        permission=Permission.SAFE,
-        parameters={
-            "type": "object",
-            "properties": {"label": {"type": "string", "default": ""}},
-        },
-        preview=lambda a: "capture webcam frame",
-    )
-    def webcam_snapshot(label: str = "") -> str:
-        if not _cv_ok:
-            return "opencv-python not installed"
-        import cv2
-        import json as _json
-        cap = cv2.VideoCapture(0)
-        if not cap.isOpened():
-            return "no webcam"
-        ok, frame = cap.read()
-        cap.release()
-        if not ok:
-            return "capture failed"
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        fname = f"webcam-{label or 'frame'}-{ts}.png"
-        path = snap_dir / fname
-        cv2.imwrite(str(path), frame)
-        # Surface inline so the user actually sees it.
-        url = f"/api/files/screenshots/{fname}"
-        payload = {
-            "kind": "image",
-            "items": [{
-                "url":       url,
-                "thumbnail": url,
-                "title":     f"webcam capture · {label or 'frame'}",
-                "source":    "local cam",
-            }],
-            "summary": f"Webcam snapshot saved: {fname}",
-        }
-        return "__JARVIS_MEDIA__" + _json.dumps(payload, ensure_ascii=False)
 
     if (_vision_model_ok and _cv_ok):
         @tool(
@@ -330,9 +352,15 @@ def register(registry):
     registry.register_plugin(PluginInfo(
         name="vision_tools_optional",
         description=(
-            "OPTIONAL vision: screenshots, OCR and webcam capture. "
-            + ("Multimodal image analysis enabled." if _vision_model_ok else
-               "Image Q&A disabled: configured model is not recognized as multimodal.")
+            "OPTIONAL vision tools available: "
+            + ", ".join(
+                (["screenshot"] if _mss_ok else [])
+                + (["OCR"] if _ocr_ok else [])
+                + (["webcam capture"] if _cv_ok else [])
+                + (["multimodal image Q&A"] if _vision_model_ok else [])
+            )
+            if any((_mss_ok, _ocr_ok, _cv_ok, _vision_model_ok))
+            else "No optional vision dependencies or multimodal model detected."
         ),
         permissions_needed=[Permission.CAUTION, Permission.DANGEROUS],
     ))
