@@ -27,6 +27,7 @@ The diagnostics script checks the local Ollama endpoint and configured model, th
 
 - Whisper is lazy-loaded on the first transcription to avoid consuming RAM/VRAM during every startup.
 - The configured STT language is Russian (`ru`); use `auto` only if multilingual recognition is needed.
+- The optional backend microphone tool uses SpeechRecognition + PyAudio for capture, then the shared local faster-whisper model for transcription. It does not send microphone audio to Google's cloud recognizer.
 - Piper is local once the engine and voice model are installed.
 - Edge TTS and NVIDIA Riva are optional online/cloud providers. They are kept out of the local installer; use `install-cloud-tts.bat` only if you explicitly want those services. Edge TTS sends text to Microsoft's online service.
 - The Piper voice model is not committed to Git. It belongs under `data/voices/`, which is local runtime data and excluded from the repository.
