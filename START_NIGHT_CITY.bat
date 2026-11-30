@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 setlocal EnableExtensions
 chcp 65001 >nul
 title NIGHT CITY 1.0 Launcher
@@ -26,9 +26,22 @@ if not exist "%ROOT%jarvis\main.py" (
     goto :error
 )
 
+echo [0/4] Building frontend from current source...
+where npm.cmd >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] npm.cmd was not found. Install Node.js LTS, then run this launcher again.
+    goto :error
+)
+pushd "%ROOT%web"
+call npm.cmd run build
+if errorlevel 1 (
+    popd
+    echo [ERROR] Frontend build failed. NIGHT CITY was not started.
+    goto :error
+)
+popd
 if not exist "%ROOT%web\dist\index.html" (
-    echo [ERROR] Frontend build not found.
-    echo Run: cd web ^&^& npm.cmd run build
+    echo [ERROR] Frontend build did not produce web\dist\index.html.
     goto :error
 )
 

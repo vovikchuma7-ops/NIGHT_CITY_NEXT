@@ -154,11 +154,12 @@ def register(registry):
             name="webcam_snapshot",
             description=(
                 "BACKGROUND CAPTURE ONLY — saves a single webcam frame to disk and "
-                "surfaces it in the Media Bay as an image card. Does NOT open a live "
+                "surfaces it in the Media Bay as an image card. Requires explicit "
+                "user confirmation before accessing the camera. Does NOT open a live "
                 "viewer. For 'look at me / show me on camera / open webcam' the "
                 "correct tool is `webcam_show`, which opens the LIVE feed inline."
             ),
-            permission=Permission.SAFE,
+            permission=Permission.DANGEROUS,
             parameters={
                 "type": "object",
                 "properties": {"label": {"type": "string", "default": ""}},
@@ -200,15 +201,16 @@ def register(registry):
         @tool(
             name="webcam_see",
             description=(
-                "★ ONE-SHOT VISION ON THE WEBCAM — captures a frame AND analyzes "
-                "it with the multimodal model in a single tool call. Use this for "
+                "★ ONE-SHOT VISION ON THE WEBCAM — requires explicit user confirmation, "
+                "then captures a frame AND analyzes it with the multimodal model. "
+                "Use this for "
                 "ANY 'look at what I'm holding / what am I showing / can you see "
                 "this / describe what you see' request. Pushes the frame to the "
                 "Media Bay and returns the visual analysis. "
                 "DO NOT chain webcam_snapshot + analyze_image manually — call "
                 "webcam_see instead."
             ),
-            permission=Permission.SAFE,
+            permission=Permission.DANGEROUS,
             parameters={
                 "type": "object",
                 "properties": {

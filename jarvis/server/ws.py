@@ -382,6 +382,12 @@ async def _emit_event(send, ev: Event, pending: dict[str, asyncio.Future]) -> No
     elif ev.kind is EventKind.ERROR:
         await send({"type": "error", "text": ev.text})
     elif ev.kind is EventKind.INFO:
-        await send({"type": "info", "text": ev.text})
+        # Preserve internal event metadata so the UI can route CRITIC and
+        # specialist traces without treating them as dialogue.
+        msg = {"type": "info", "text": ev.text}
+        msg.update(ev.payload or {})
+        if str(msg.get("agent", "")).lower() == "critic":
+            msg["suppress_chat"] = True
+        await send(msg)
     elif ev.kind is EventKind.DONE:
         await send({"type": "done"})

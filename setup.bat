@@ -35,7 +35,9 @@ if errorlevel 1 (
 echo [browser] installing Playwright Chromium runtime...
 python -m playwright install chromium
 if errorlevel 1 (
-  echo [warn] Playwright browser install failed. Browser control will be unavailable until this succeeds.
+  echo [ERROR] Chromium installation failed. Browser tools cannot run without it.
+  pause
+  exit /b 1
 )
 
 if not exist .env (
@@ -52,11 +54,11 @@ echo.
 echo [web] checking for Node.js...
 where node >nul 2>&1
 if errorlevel 1 (
-  echo [warn] Node.js not found on PATH.
-  echo        Install Node 18+ from https://nodejs.org then re-run setup.bat
-  echo        to build the cinematic web frontend.
-  echo        ^(Backend will still run; it serves a placeholder until frontend is built.^)
-  goto :done
+  echo [ERROR] Node.js 18+ was not found on PATH.
+  echo         Install Node.js LTS from https://nodejs.org, reopen PowerShell,
+  echo         and run setup.bat again. The full NIGHT CITY interface requires Node.js.
+  pause
+  exit /b 1
 )
 
 pushd web
@@ -85,7 +87,7 @@ echo   Done.
 echo     1. Edit .env  ^(usually no cloud key needed for Ollama^)
 echo     2. Check config.yaml  ^(local Ollama + permissions^)
 echo     3. Optional features: install-optional.bat
-  echo     4. Run:  run.bat
+  echo     4. Run:  START_NIGHT_CITY.bat
 echo  ====================================================
 echo.
 pause
