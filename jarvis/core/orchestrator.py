@@ -2032,7 +2032,11 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
         "not found:", "path does not exist:", "not a directory:",
         "is a directory:", "unsupported language:", "refused:",
         "permission denied:", "error:", "failed:", "exception:",
-        "no matches for '",
+        "no matches for '", "web search failed", "image search failed",
+        "video search failed", "web search (", "image search: no results",
+        "video search: no results", "[web_fetch:", "no microphone available:",
+        "no webcam", "local whisper stt failed:", "whisper error:",
+        "piper tts failed", "not installed",
     )
     if lowered.startswith(failure_prefixes):
         return "failure"
