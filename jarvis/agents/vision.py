@@ -16,5 +16,6 @@ class VisionAgent(Agent):
             tool_allowlist=[
                 "screenshot", "ocr_image", "screen_ocr",
                 "webcam_status", "webcam_snapshot",
+                "analyze_image", "webcam_see",
             ],
         )
