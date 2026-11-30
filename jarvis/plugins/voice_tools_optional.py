@@ -1,14 +1,14 @@
-"""OPTIONAL: Voice input (STT) + output (TTS).
+"""OPTIONAL: Local microphone capture and system TTS.
 
-Disabled by default. Enable in config.yaml. Install optional deps first:
-    pip install SpeechRecognition pyttsx3 sounddevice
-
-If a microphone is not detected, STT degrades gracefully — JARVIS reports
-'no microphone available' rather than crashing.
+Install SpeechRecognition, PyAudio and pyttsx3 from requirements-optional.txt.
+Captured audio is transcribed with the shared local faster-whisper model; it is
+not sent to Google's cloud speech-recognition service.
 """
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
 
 from ..core.permissions import Permission
 from .base import PluginInfo, tool
@@ -73,15 +73,51 @@ def register(registry):
         except AttributeError as e:
             return (
                 "backend microphone unavailable (PyAudio not installed). "
-                "JARVIS already uses the browser microphone via /api/stt. "
+                "NIGHT CITY also supports the browser microphone via local /api/stt. "
                 f"Detail: {e}"
             )
+        wav_path = None
         try:
-            return r.recognize_google(audio)
-        except sr.UnknownValueError:
-            return "(could not understand audio)"
-        except sr.RequestError as e:
-            return f"STT request failed: {e}"
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                tmp.write(audio.get_wav_data())
+                wav_path = tmp.name
+            # Reuse the server's cached Whisper instance and lock so microphone
+            # capture does not load a second model or race GPU eviction.
+            from ..server.routes import (
+                _filter_whisper_hallucination,
+                _get_whisper_model,
+                _whisper_lock,
+            )
+            voice_cfg = getattr(registry.cfg, "voice", None)
+            language = getattr(voice_cfg, "stt_language", "ru")
+            with _whisper_lock:
+                model = _get_whisper_model()
+                segments, _ = model.transcribe(
+                    wav_path,
+                    language=None if language == "auto" else language,
+                    beam_size=1,
+                    vad_filter=True,
+                    condition_on_previous_text=False,
+                    temperature=0.0,
+                    initial_prompt=(
+                        "Голосовая команда локальному помощнику NIGHT CITY. "
+                        "Говорите по-русски; названия программ, файлов и команд "
+                        "могут быть на английском. Не добавляйте слова, которых нет в записи."
+                    ),
+                )
+                transcript = " ".join(
+                    segment.text.strip() for segment in segments
+                ).strip()
+            return _filter_whisper_hallucination(transcript) or "(could not understand audio)"
+        except Exception as e:  # noqa: BLE001
+            log.exception("local Whisper microphone transcription failed")
+            return f"Local Whisper STT failed: {e}"
+        finally:
+            if wav_path:
+                try:
+                    os.unlink(wav_path)
+                except OSError:
+                    pass
 
     @tool(
         name="microphone_status",
@@ -99,12 +135,12 @@ def register(registry):
             return f"audio backend error: {e}"
         except AttributeError as e:
             # PyAudio missing — backend-side mic enumeration unavailable.
-            # JARVIS uses the BROWSER mic via MediaRecorder + /api/stt, so
+            # NIGHT CITY uses the BROWSER mic via MediaRecorder + local /api/stt, so
             # this tool isn't required for voice input to work.
             return (
                 "backend mic enumeration unavailable (PyAudio not installed). "
                 "Browser mic via /api/stt is used instead and is independent of this. "
-                "To enable backend mic listing: pip install pipwin && pipwin install pyaudio  "
+                "To enable backend mic listing: python -m pip install PyAudio. "
                 f"(detail: {e})"
             )
         if not mics:
