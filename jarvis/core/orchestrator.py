@@ -1277,14 +1277,28 @@ class Orchestrator:
                     })
                     continue  # next hop
 
-                critic_event = await self._emit_critic_review(user_text, assistant_text)
+                live_turn_audit = {
+                    "response_source": "live LLM inference",
+                    "inference_completed": True,
+                    "configured_model": str(getattr(getattr(self.cfg, "model", None), "model", "") or ""),
+                    "evidence_scope": (
+                        "The model produced this response in the current live turn. "
+                        "This confirms inference responded for this turn, but does not "
+                        "prove unrelated tools, agents, voice, or external services work."
+                    ),
+                }
+                critic_event = await self._emit_critic_review(
+                    user_text, assistant_text, live_turn_audit
+                )
                 yield critic_event
                 if critic_event.payload.get("status") == "needs_work":
                     review = str(critic_event.payload.get("review", ""))
                     revised = await self._revise_after_critic(user_text, assistant_text, review)
                     if revised != assistant_text:
                         assistant_text = revised
-                        critic_event = await self._emit_critic_review(user_text, assistant_text)
+                        critic_event = await self._emit_critic_review(
+                            user_text, assistant_text, live_turn_audit
+                        )
                         yield critic_event
                 self._history.append({"role": "assistant", "content": assistant_text})
                 self.memory.append_message("assistant", assistant_text)
