@@ -123,7 +123,7 @@ async function refreshServerVoiceProfile(): Promise<void> {
       useStore.getState().setVoiceProfile({
         name: status.label || "Russian female voice",
         lang: status.lang || "ru-RU",
-        tier: "cinematic",
+        tier: "fallback",
       });
     }
   } catch {
