@@ -249,7 +249,7 @@ export function streamSpeak(id: string, fullText: string, isFinal: boolean): voi
   let consumed = 0;
   while ((m = re.exec(unseen)) !== null) {
     const seg = m[0].trim();
-    if (seg.length >= 3 && /[a-z0-9]/i.test(seg)) {
+    if (seg.length >= 3 && /[\p{L}\p{N}]/u.test(seg)) {
       console.log("[TTS:stream] SENTENCE detected (%d chars): \"%s\"", seg.length, seg.slice(0, 60));
       void fetchAndEnqueue(seg);
     }
@@ -259,7 +259,7 @@ export function streamSpeak(id: string, fullText: string, isFinal: boolean): voi
 
   if (isFinal) {
     const tail = clean.slice(streamState.spokenChars).trim();
-    if (tail.length >= 2 && /[a-z0-9]/i.test(tail)) {
+    if (tail.length >= 2 && /[\p{L}\p{N}]/u.test(tail)) {
       console.log("[TTS:stream] FINAL flush tail (%d chars): \"%s\"", tail.length, tail.slice(0, 60));
       void fetchAndEnqueue(tail);
       streamState.spokenChars = clean.length;
