@@ -8,7 +8,7 @@ from jarvis.agents.manager import ManagerAgent
 from jarvis.agents.research import ResearchAgent
 from jarvis.core.brain import BrainReply
 from jarvis.core.events import Event, EventKind
-from jarvis.core.orchestrator import Orchestrator, _research_task_requires_page_fetch, _specialist_tool_outcome
+from jarvis.core.orchestrator import (\n    Orchestrator, _first_search_result_url, _research_task_requires_page_fetch, _specialist_tool_outcome,\n)
 
 
 class QueueBrain:
@@ -182,6 +182,21 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             "1. Use web_search to find a page.\n2. Use web_fetch to read it."
         )
         self.assertIsNone(plan)
+
+
+def test_search_result_url_extraction_uses_only_returned_urls():
+    summary = (
+        "Found 2 results:\\n"
+        "1. Official Ollama docs — https://ollama.com/docs\\n"
+        "2. Unrelated result — https://example.test/page"
+    )
+    assert _first_search_result_url(summary) == "https://ollama.com/docs"
+    assert _first_search_result_url(summary, require_ollama=True) == "https://ollama.com/docs"
+
+
+def test_search_result_url_extraction_rejects_non_ollama_results_when_required():
+    summary = "Found 1 result: https://example.test/ollama-documentation"
+    assert _first_search_result_url(summary, require_ollama=True) is None
 
 
 def test_content_based_research_requires_fetching_a_source_page():
