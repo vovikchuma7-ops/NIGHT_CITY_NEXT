@@ -35,7 +35,8 @@ def test_piper_model_registers_voice_agent_speak_without_pyttsx3(tmp_path, monke
         return object() if name == "piper" else None
 
     monkeypatch.setattr(voice_tools_optional.importlib.util, "find_spec", fake_find_spec)
-    monkeypatch.setattr(voice_tools_optional.os, "name", "nt")
+    from jarvis.server import routes
+    monkeypatch.setattr(routes, "_synthesize_with_piper", lambda text, _cfg: b"RIFF-test-wav")
     played = []
     fake_winsound = SimpleNamespace(
         SND_MEMORY=1,
@@ -43,13 +44,11 @@ def test_piper_model_registers_voice_agent_speak_without_pyttsx3(tmp_path, monke
     )
     monkeypatch.setitem(sys.modules, "winsound", fake_winsound)
 
-    from jarvis.server import routes
-    monkeypatch.setattr(routes, "_synthesize_with_piper", lambda text, _cfg: b"RIFF-test-wav")
-
     voice_tools_optional.register(registry)
 
     assert "speak" in registry.tools
     assert "listen" not in registry.tools
+    monkeypatch.setattr(voice_tools_optional.os, "name", "nt")
     result = asyncio.run(registry.tools["speak"].invoke({"text": "Привет"}))
 
     assert "Piper Irina" in result
