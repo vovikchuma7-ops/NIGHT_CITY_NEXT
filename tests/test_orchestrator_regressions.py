@@ -8,6 +8,37 @@ from jarvis.core.permissions import Decision, Permission
 from jarvis.plugins.base import Tool
 
 
+class AgentPromptRegressionTests(unittest.TestCase):
+    def test_system_prompt_contains_only_live_registered_agent_roster(self):
+        agents = [
+            SimpleNamespace(name="manager", description="Coordinates specialist work."),
+            SimpleNamespace(name="code", description="Writes and debugs code."),
+            SimpleNamespace(name="critic", description="Reviews completed work."),
+        ]
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.cfg = SimpleNamespace(
+            A=SimpleNamespace(persona="You are NIGHT CITY."),
+            model=SimpleNamespace(provider="ollama", model="qwen3:4b"),
+            permissions=SimpleNamespace(mode="safe"),
+        )
+        orch.registry = SimpleNamespace(all_tools=lambda: [])
+        orch.agents = SimpleNamespace(list=lambda: agents)
+        orch.brain = SimpleNamespace(build_system_prompt=lambda persona, tools: persona)
+        orch._active_agent = None
+        orch._running_summary = ""
+        orch._current_plan = ""
+        orch._recalled = []
+
+        prompt = orch._system_prompt()
+
+        self.assertIn("Registered NIGHT CITY agents", prompt)
+        self.assertIn("- manager: Coordinates specialist work.", prompt)
+        self.assertIn("- code: Writes and debugs code.", prompt)
+        self.assertIn("- critic: Reviews completed work.", prompt)
+        self.assertIn("Do not claim that agents do not exist", prompt)
+        self.assertNotIn("- executor:", prompt)
+
+
 class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_pre_hook_arguments_are_revalidated_before_execution(self):
         called = []
