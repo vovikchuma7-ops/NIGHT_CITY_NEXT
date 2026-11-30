@@ -1711,18 +1711,18 @@ class Orchestrator:
             # Keep the visible chat concise, but give CRITIC the actual search
             # evidence. A successful tool invocation alone is not proof that
             # useful results were returned.
-            if result_text and re.search(r"(?i)^Found\\s+\\d+\\s+results?\\b", result_text):
+            if result_text and re.search(r"(?i)^Found\s+\d+\s+results?\b", result_text):
                 final = f"{final} Found results are available in the Media Bay."
             else:
                 final = "Интернет-поиск не подтверждён: инструмент не вернул проверяемые результаты."
         elif result_text and intent.name not in {"image_search", "video_search", "memory_galaxy", "webcam_see", "open_inline", "image_generate", "text_to_3d", "image_to_3d"}:
-            final = f"{final}\\n{result_text}"
+            final = f"{final}\n{result_text}"
         audit = {
             "response_source": "deterministic intent tool",
             "tool": tc.name,
             "tool_result": result_text[:6000],
             "tool_result_present": bool(result_text.strip()),
-            "success_summary_present": bool(re.search(r"(?i)^Found\\s+\\d+\\s+results?\\b", result_text)),
+            "success_summary_present": bool(re.search(r"(?i)^Found\s+\d+\s+results?\b", result_text)),
         }
         critic = await self._emit_critic_review(intent.raw_match or intent.name, final, audit)
         if intent.name == "web_search" and not audit["success_summary_present"]:
