@@ -55,9 +55,9 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             "Please inspect the project, fix the Python code, then run tests and summarize the results."
         ))
         self.assertTrue(orch._should_use_hybrid(
-            "1. Find the official Python 3.11 documentation.\\n"
-            "2. Give the page title and its URL.\\n"
-            "3. Read the page and list three facts from its content.\\n"
+            "1. Find the official Python 3.11 documentation.\n"
+            "2. Give the page title and its URL.\n"
+            "3. Read the page and list three facts from its content.\n"
             "4. Show which tools were actually called."
         ))
         orch._active_agent = CodeAgent()
@@ -119,9 +119,9 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             get=lambda name: None,
         )
         request = (
-            "ПРОВЕРКА РЕАЛЬНОГО ВЫПОЛНЕНИЯ ЗАДАЧ.\\n"
-            "1. Используй web_search и найди официальную документацию Ollama.\\n"
-            "2. Открой найденную страницу через web_fetch и извлеки три факта.\\n"
+            "ПРОВЕРКА РЕАЛЬНОГО ВЫПОЛНЕНИЯ ЗАДАЧ.\n"
+            "1. Используй web_search и найди официальную документацию Ollama.\n"
+            "2. Открой найденную страницу через web_fetch и извлеки три факта.\n"
             "3. Используй run_python для вычисления 12345 * 6789."
         )
         plan = await orch._manager_plan(request)
@@ -144,8 +144,8 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             get=lambda name: None,
         )
         request = (
-            "1. Use web_search to find the official Ollama docs.\\n"
-            "2. Use web_fetch to read the page.\\n"
+            "1. Use web_search to find the official Ollama docs.\n"
+            "2. Use web_fetch to read the page.\n"
             "3. Use run_python to calculate 12345 * 6789."
         )
         plan = await orch._manager_plan(request)
@@ -166,7 +166,7 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         )
         events = [event async for event in orch._run_specialist_task(
             "code",
-            "Required registered tools, in order: run_python\\nCalculate 12345 * 6789.",
+            "Required registered tools, in order: run_python\nCalculate 12345 * 6789.",
             "Use run_python to calculate 12345 * 6789.",
             [],
         )]
@@ -179,7 +179,7 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         brain = QueueBrain([BrainReply(text="Hello! How can I help?")])
         orch = self.make_orchestrator(brain)
         plan = await orch._manager_plan(
-            "1. Use web_search to find a page.\\n2. Use web_fetch to read it."
+            "1. Use web_search to find a page.\n2. Use web_fetch to read it."
         )
         self.assertIsNone(plan)
 
@@ -203,8 +203,8 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
         ("image_search", "image search: no results for 'x'"),
         ("video_search", "video search failed: timeout"),
         ("web_fetch", "[web_fetch: HTTP 403 for https://example.test — site blocked the fetch]"),
-        ("web_fetch", "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 403\\nREQUESTED_URL: https://example.test\\nFINAL_URL: https://example.test\\nCONTENT_CHARS: 0\\nFETCH_ERROR: HTTP 403"),
-        ("web_fetch", "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 200\\nREQUESTED_URL: https://example.test\\nFINAL_URL: https://example.test\\nCONTENT_CHARS: 0\\nFETCH_ERROR: empty readable page"),
+        ("web_fetch", "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 403\nREQUESTED_URL: https://example.test\nFINAL_URL: https://example.test\nCONTENT_CHARS: 0\nFETCH_ERROR: HTTP 403"),
+        ("web_fetch", "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\nREQUESTED_URL: https://example.test\nFINAL_URL: https://example.test\nCONTENT_CHARS: 0\nFETCH_ERROR: empty readable page"),
         ("listen", "no microphone available: device not found"),
     ]
     for tool_name, result in failures:
@@ -221,11 +221,11 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
     fetched = Event(
         EventKind.TOOL_RESULT,
         text=(
-            "WEB_FETCH_EVIDENCE\\nHTTP_STATUS: 200\\n"
-            "REQUESTED_URL: https://ollama.com/docs\\n"
-            "FINAL_URL: https://ollama.com/docs\\n"
-            "CONTENT_CHARS: 1234\\n"
-            "EXTRACTED_TEXT_BEGIN\\nOllama documentation text\\n"
+            "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\n"
+            "REQUESTED_URL: https://ollama.com/docs\n"
+            "FINAL_URL: https://ollama.com/docs\n"
+            "CONTENT_CHARS: 1234\n"
+            "EXTRACTED_TEXT_BEGIN\nOllama documentation text\n"
             "EXTRACTED_TEXT_END"
         ),
         payload={"ok": True},
