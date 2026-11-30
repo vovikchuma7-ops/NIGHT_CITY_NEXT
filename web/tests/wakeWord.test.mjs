@@ -13,13 +13,22 @@ const { detectWake, stripWakeWord, normalizeWakeWord } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );
 
-test("default keeps canonical and fuzzy JARVIS wake phrases", () => {
-  for (const phrase of ["Hey JARVIS", "Jarvis", "J.A.R.V.I.S.", "Hey Jervis", "Charvis"]) {
-    assert.equal(detectWake(`${phrase}, open the browser`), true, phrase);
-    assert.equal(stripWakeWord(`${phrase}, open the browser`), "open the browser", phrase);
+test("default wake phrase is NIGHT CITY and does not trigger on legacy JARVIS", () => {
+  for (const phrase of ["Привет, NIGHT CITY", "привет NIGHT CITY", "ПРИВЕТ—NIGHT CITY", "Привет. NIGHT CITY"]) {
+    assert.equal(detectWake(`${phrase}, открой браузер`), true, phrase);
+    assert.equal(stripWakeWord(`${phrase}, открой браузер`), "открой браузер", phrase);
     assert.equal(stripWakeWord(phrase), "", phrase);
   }
+  assert.equal(detectWake("Hey JARVIS, open the browser"), false);
   assert.equal(detectWake("open the browser"), false);
+});
+
+test("legacy JARVIS fuzzy matching is opt-in when explicitly configured", () => {
+  for (const phrase of ["Hey JARVIS", "Jarvis", "J.A.R.V.I.S.", "Hey Jervis", "Charvis"]) {
+    assert.equal(detectWake(`${phrase}, open the browser`, "Hey JARVIS"), true, phrase);
+    assert.equal(stripWakeWord(`${phrase}, open the browser`, "Hey JARVIS"), "open the browser", phrase);
+    assert.equal(stripWakeWord(phrase, "Hey JARVIS"), "", phrase);
+  }
 });
 
 test("custom phrase replaces JARVIS and matches case and whitespace variations", () => {
@@ -74,9 +83,10 @@ test("follow-ups stay intact; wake phrases inside a sentence are not stripped", 
   assert.equal(stripWakeWord("please, Hey Friday, help", "Hey Friday"), "please, Hey Friday, help");
 });
 
-test("configuration normalization preserves the default fallback", () => {
-  assert.equal(normalizeWakeWord(undefined), "Hey JARVIS");
-  assert.equal(normalizeWakeWord("   "), "Hey JARVIS");
+test("configuration normalization preserves the NIGHT CITY default fallback", () => {
+  assert.equal(normalizeWakeWord(undefined), "Привет, NIGHT CITY");
+  assert.equal(normalizeWakeWord("   "), "Привет, NIGHT CITY");
   assert.equal(normalizeWakeWord("  Hey  Friday  "), "Hey Friday");
   assert.equal(detectWake("Jervis", " hey  jarvis "), true);
+  assert.equal(detectWake("Привет, NIGHT CITY"), true);
 });
