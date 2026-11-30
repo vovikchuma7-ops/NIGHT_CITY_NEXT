@@ -93,6 +93,19 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.payload["status"], "pass")
         self.assertTrue(event.payload["suppress_chat"])
 
+    async def test_correct_runtime_disclaimer_does_not_turn_positive_review_into_needs_work(self):
+        brain = FakeBrain(BrainReply(text=(
+            "I can confirm the assistant's answer is correct and consistent with the evidence. "
+            "The model and registered tools match the runtime configuration. "
+            "The disclaimer that configuration does not by itself prove external endpoint "
+            "reachability is also correct. Verdict: Correct. No issues found."
+        )))
+        orch = self.make_orchestrator(brain)
+
+        event = await orch._emit_critic_review("request", "answer")
+
+        self.assertEqual(event.payload["status"], "pass")
+
     async def test_prose_review_with_actionable_defect_is_needs_work(self):
         brain = FakeBrain(BrainReply(text=(
             "The answer is mostly correct. However, the model name is missing "
