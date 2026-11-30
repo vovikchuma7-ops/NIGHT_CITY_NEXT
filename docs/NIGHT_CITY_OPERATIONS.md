@@ -12,7 +12,7 @@ The registry contains up to 11 lightweight agent roles: manager, planner, execut
 
 1. Install Python 3.11 and Node.js 20 or later.
 2. Run `setup.bat` to create the virtual environment, install core backend dependencies and build the web frontend.
-3. Run `install-optional.bat` only if you need microphone, voice, camera, screenshot, OCR or browser integrations. This installs the lightweight optional stack; it deliberately does not install the heavy image/3D dependencies.
+3. Run `install-optional.bat` only if you need local microphone, voice, camera, screenshot, OCR or browser integrations. This installs the lightweight local stack; it deliberately excludes cloud TTS and heavy image/3D dependencies.
 4. For the Russian Piper voice, run `install-piper-irina.bat`. It asks before installing and downloads the ONNX voice locally. Read the model's licence notice first: the upstream repository is marked MIT, but the individual Irina model card reports the training dataset licence as unknown.
 5. Start the stack with `START_NIGHT_CITY.bat`.
 6. Run the read-only diagnostics script from PowerShell:
@@ -28,7 +28,7 @@ The diagnostics script checks the local Ollama endpoint and configured model, th
 - Whisper is lazy-loaded on the first transcription to avoid consuming RAM/VRAM during every startup.
 - The configured STT language is Russian (`ru`); use `auto` only if multilingual recognition is needed.
 - Piper is local once the engine and voice model are installed.
-- Edge TTS is an online fallback and is not fully local.
+- Edge TTS and NVIDIA Riva are optional online/cloud providers. They are kept out of the local installer; use `install-cloud-tts.bat` only if you explicitly want those services. Edge TTS sends text to Microsoft's online service.
 - The Piper voice model is not committed to Git. It belongs under `data/voices/`, which is local runtime data and excluded from the repository.
 
 ## Image and 3D generation
