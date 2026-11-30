@@ -13,6 +13,7 @@ import time
 from typing import Any, AsyncIterator, TYPE_CHECKING
 
 import json
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from .semantic_memory import SemanticMemory
@@ -40,6 +41,23 @@ from .responses import core_reply
 from .style import clean_assistant_text, is_malformed_reply
 
 MEDIA_PREFIX = "__JARVIS_MEDIA__"
+
+
+def _first_search_result_url(result_text: str, *, require_ollama: bool = False) -> str | None:
+    """Return the first usable URL from a real web_search result summary."""
+    for match in re.findall(r"https?://[^\\s<>\"']+", result_text or "", flags=re.IGNORECASE):
+        candidate = match.rstrip(".,;:)]}")
+        try:
+            parsed = urlparse(candidate)
+        except ValueError:
+            continue
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme not in {"http", "https"} or not host:
+            continue
+        if require_ollama and not (host == "ollama.com" or host.endswith(".ollama.com")):
+            continue
+        return candidate
+    return None
 
 log = logging.getLogger("jarvis.orchestrator")
 
@@ -1158,6 +1176,8 @@ class Orchestrator:
         tool_calls = successes = blocked = failures = 0
         successful_tools: set[str] = set()
         attempted_tools: set[str] = set()
+        search_result_urls: list[str] = []
+        automatic_fetch_done = False
         no_call_retries = 0
         registered_for_task = {str(t.name) for t in self.registry.all_tools()}
         required_tools = {
@@ -1220,6 +1240,14 @@ class Orchestrator:
                             if outcome == "success":
                                 successes += 1
                                 successful_tools.add(tc.name)
+                                if tc.name == "web_search":
+                                    search_text = str(ev.payload.get("result_text") or ev.text or "")
+                                    require_ollama = bool(re.search(r"ollama", task, re.IGNORECASE))
+                                    found_url = _first_search_result_url(
+                                        search_text, require_ollama=require_ollama
+                                    )
+                                    if found_url:
+                                        search_result_urls.append(found_url)
                             elif outcome == "blocked":
                                 blocked += 1
                             else:
@@ -1228,6 +1256,44 @@ class Orchestrator:
                                 f"TOOL {tc.name} | outcome={outcome.upper()} | {ev.text[:1200]}"
                             )
                         yield ev
+
+                    # Small local models sometimes stop after search or emit a
+                    # malformed web_fetch call. If the user explicitly required
+                    # both tools, bridge the dependency deterministically using
+                    # the URL in the actual search result (never model memory).
+                    if (
+                        tc.name == "web_search"
+                        and "web_fetch" in required_tools
+                        and "web_fetch" not in successful_tools
+                        and not automatic_fetch_done
+                    ):
+                        automatic_fetch_done = True
+                        fetch_url = search_result_urls[0] if search_result_urls else None
+                        if fetch_url:
+                            log.info("research auto-followup: web_fetch using URL returned by web_search")
+                            tool_calls += 1
+                            attempted_tools.add("web_fetch")
+                            async for fetch_event in self._invoke_tool(
+                                ToolCall("web_fetch", {"url": fetch_url}, "", None)
+                            ):
+                                if fetch_event.kind == EventKind.TOOL_RESULT:
+                                    fetch_outcome = _specialist_tool_outcome("web_fetch", fetch_event)
+                                    if fetch_outcome == "success":
+                                        successes += 1
+                                        successful_tools.add("web_fetch")
+                                    elif fetch_outcome == "blocked":
+                                        blocked += 1
+                                    else:
+                                        failures += 1
+                                    collected.append(
+                                        f"TOOL web_fetch | outcome={fetch_outcome.upper()} | "
+                                        f"{fetch_event.text[:1200]}"
+                                    )
+                                yield fetch_event
+                        else:
+                            collected.append(
+                                "Required web_fetch was not run: web_search returned no usable URL."
+                            )
             else:
                 hop_limit_reached = True
                 collected.append("Stopped at the five-hop safety limit.")
