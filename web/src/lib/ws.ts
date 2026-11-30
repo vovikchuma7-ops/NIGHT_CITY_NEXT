@@ -141,9 +141,18 @@ class JarvisWS {
     switch (m.type) {
       case "pong":
         break;
-      case "info":
-        st.pushChat({ id: nextId(), role: "info", text: m.text, ts: Date.now() });
+      case "info": {
+        // CRITIC is an internal quality-control trace, not user-facing dialogue.
+        // Keep it available to Mission Log / subscribers without polluting chat.
+        const isCritic =
+          m.agent === "critic" ||
+          m.payload?.agent === "critic" ||
+          /^CRITIC\\s*\\(/i.test(String(m.text || ""));
+        if (!isCritic) {
+          st.pushChat({ id: nextId(), role: "info", text: m.text, ts: Date.now() });
+        }
         break;
+      }
       case "error":
         st.pushChat({ id: nextId(), role: "error", text: m.text, ts: Date.now() });
         st.setOrb("idle");
