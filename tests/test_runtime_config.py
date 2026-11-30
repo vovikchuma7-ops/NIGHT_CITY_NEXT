@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from jarvis.config import VoiceConfig
+from jarvis.core.model_capabilities import model_supports_vision
 from jarvis.core.responses import core_reply
 from jarvis.server.routes import (
     TTSBody,
@@ -134,3 +135,10 @@ def test_local_stt_filter_drops_common_russian_whisper_outros():
     assert _filter_whisper_hallucination("Подписывайтесь на канал") == ""
     assert _filter_whisper_hallucination("Хм...") == ""
     assert _filter_whisper_hallucination("Запусти Ollama") == "Запусти Ollama"
+
+
+def test_vision_capability_detection_is_conservative():
+    assert model_supports_vision("qwen3-vl:4b") is True
+    assert model_supports_vision("llava:7b") is True
+    assert model_supports_vision("qwen3:4b") is False
+    assert model_supports_vision("unknown-local-model") is False
