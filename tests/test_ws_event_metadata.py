@@ -23,3 +23,4 @@ def test_info_event_metadata_is_preserved_for_frontend_routing():
     assert sent[0]["agent"] == "critic"
     assert sent[0]["status"] == "pass"
     assert sent[0]["review"] == "VERDICT: PASS"
+    assert sent[0]["suppress_chat"] is True
