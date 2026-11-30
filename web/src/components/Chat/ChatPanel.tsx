@@ -16,7 +16,9 @@ import { useStore, type ChatAttachment, type ChatEntry } from "../../lib/store";
 export default function ChatPanel() {
   const chat = useStore((s) => s.chat);
   // Hide old CRITIC traces already persisted by earlier frontend builds.
-  const visibleChat = chat.filter((entry) => !(entry.role === "info" && isCriticTrace(entry.text)));
+  // CRITIC traces have appeared under different roles in older persisted sessions.
+  // They are internal QA telemetry and must never render as dialogue.
+  const visibleChat = chat.filter((entry) => !isCriticTrace(entry.text));
   const scrollRef  = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bottomRef  = useRef<HTMLDivElement>(null);
