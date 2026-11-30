@@ -633,14 +633,14 @@ class Orchestrator:
         """Answer direct identity/capability questions from live runtime data."""
         text = (user_text or "").strip()
         asks_identity = bool(re.search(
-            r"\\b(?:какая\\s+(?:языковая\\s+)?модель|назови\\s+(?:свою\\s+)?модель|"
-            r"что\\s+за\\s+модель|кто\\s+ты|представься|what\\s+model|which\\s+model|who\\s+are\\s+you)\\b",
+            r"\b(?:какая\s+(?:языковая\s+)?модель|назови\s+(?:свою\s+)?модель|"
+            r"что\s+за\s+модель|кто\s+ты|представься|what\s+model|which\s+model|who\s+are\s+you)\b",
             text, re.IGNORECASE,
         ))
         asks_capabilities = bool(re.search(
-            r"что\\s+ты\\s+умеешь|что\\s+можешь|какие\\s+(?:у\\s+тебя\\s+)?возможност|"
-            r"чем\\s+можешь\\s+помочь|список\\s+возможностей|what\\s+can\\s+you\\s+do|"
-            r"your\\s+capabilities",
+            r"что\s+ты\s+умеешь|что\s+можешь|какие\s+(?:у\s+тебя\s+)?возможност|"
+            r"чем\s+можешь\s+помочь|список\s+возможностей|what\s+can\s+you\s+do|"
+            r"your\s+capabilities",
             text, re.IGNORECASE,
         ))
         if not (asks_identity or asks_capabilities):
@@ -705,7 +705,7 @@ class Orchestrator:
                 "и прав безопасности. Для опасных операций система запросит подтверждение; "
                 "я не считаю инструмент доступным только потому, что он упомянут в документации."
             )
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
     def _agent_roster_reply(self, user_text: str) -> str | None:
         """Answer explicit agent-roster questions from the live registry, not model recall."""
