@@ -29,6 +29,7 @@ from .hooks import HookRegistry
 from .intent_router import IntentMatch, classify as classify_intent, classify_multi
 from .logger import ActionLog
 from .memory import Memory
+from .model_capabilities import model_supports_vision
 from .permissions import (
     Decision,
     Permission,
@@ -960,6 +961,35 @@ class Orchestrator:
         # Capture durable self-disclosure ("my name is…", "I prefer…") into
         # long-term semantic memory. Gated + best-effort.
         await self._auto_remember(user_text)
+
+        image_attachments = [
+            item for item in (attachments or [])
+            if (
+                item.get("type") == "image"
+                or str(item.get("data_url", "")).lower().startswith("data:image/")
+            )
+        ]
+        configured_model = str(getattr(self.cfg.model, "model", "") or "")
+        if image_attachments and not model_supports_vision(configured_model):
+            answer = (
+                f"Текущая модель «{configured_model or 'не указана'}» не распознана "
+                "как мультимодальная, поэтому я не могу надёжно анализировать это изображение. "
+                "Не буду угадывать, что на нём находится. Для локального анализа установите "
+                "Qwen3-VL 4B: запустите install-qwen3-vl.bat, подтвердите загрузку модели "
+                "(около 3,3 ГБ) и переключение конфигурации, затем перезапустите NIGHT CITY."
+            )
+            audit = {
+                "response_source": "model capability guard",
+                "configured_model": configured_model,
+                "vision_supported": False,
+                "image_attachments": len(image_attachments),
+            }
+            yield await self._emit_critic_review(user_text, answer, audit)
+            self._history.append({"role": "assistant", "content": answer})
+            self.memory.append_message("assistant", answer)
+            yield Event(EventKind.ASSISTANT, text=answer)
+            yield Event(EventKind.DONE)
+            return
 
         # Agent inventory is deterministic runtime data. Answer explicit
         # roster questions directly so a small local model cannot hallucinate
