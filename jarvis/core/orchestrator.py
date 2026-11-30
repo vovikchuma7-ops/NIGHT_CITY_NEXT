@@ -729,11 +729,15 @@ class Orchestrator:
             except Exception:  # noqa: BLE001
                 log.exception("could not read live agent registry for capability reply")
                 agents = []
-            voice_cfg = getattr(cfg, "voice", None)
-            if voice_cfg is not None:
+            voice_tools = sorted(tool_names & {"speak", "listen", "microphone_status", "transcribe_audio"})
+            if voice_tools:
+                lines.append("Голосовые инструменты зарегистрированы: " + ", ".join(voice_tools) + ".")
+            else:
                 lines.append(
-                    "В интерфейсе предусмотрены голосовой ввод и озвучивание; их готовность "
-                    "зависит от установленных Whisper/Piper, наличия голосовой модели и микрофона."
+                    "Голосовые инструменты агента сейчас не зарегистрированы. "
+                    "Работоспособность голосового ввода или озвучивания в интерфейсе "
+                    "по одному реестру инструментов подтвердить нельзя; установка Whisper/Piper "
+                    "сама по себе не доказывает, что голосовой сценарий подключён."
                 )
             if agents:
                 names = ", ".join(str(agent.name) for agent in agents)
