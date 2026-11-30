@@ -428,17 +428,35 @@ class Orchestrator:
         # audit. An empty tool audit is normal for ordinary conversational turns;
         # it is not evidence that the configured model endpoint is unavailable.
         context = dict(audit_context or {})
-        context["runtime_configuration"] = {
-            "provider": self.cfg.model.provider,
-            "model": self.cfg.model.model,
-            "endpoint": self.cfg.model.endpoint,
-            "registered_tools": len(self.registry.all_tools()),
-            "registered_agents": self.agents.names() if self.agents is not None else [],
+        # Tests and lightweight orchestrator integrations may construct an
+        # instance without the full application config/registry. Report only
+        # fields that are actually available; CRITIC must remain fail-safe.
+        cfg = getattr(self, "cfg", None)
+        model_cfg = getattr(cfg, "model", None)
+        registry = getattr(self, "registry", None)
+        agents = getattr(self, "agents", None)
+        runtime_configuration = {
             "evidence_scope": (
                 "Backend configuration and registrations only; this does not by itself "
                 "prove external endpoint reachability or a live inference health check."
             ),
         }
+        if model_cfg is not None:
+            for key in ("provider", "model", "endpoint"):
+                value = getattr(model_cfg, key, None)
+                if value is not None:
+                    runtime_configuration[key] = value
+        if registry is not None and callable(getattr(registry, "all_tools", None)):
+            try:
+                runtime_configuration["registered_tools"] = len(registry.all_tools())
+            except Exception:  # noqa: BLE001
+                pass
+        if agents is not None and callable(getattr(agents, "names", None)):
+            try:
+                runtime_configuration["registered_agents"] = agents.names()
+            except Exception:  # noqa: BLE001
+                pass
+        context["runtime_configuration"] = runtime_configuration
         messages = [
             {"role": "system", "content": self._critic_agent.system_prompt + "\n\n"
              "You are an independent reviewer, not an executor. You have no tools. "
