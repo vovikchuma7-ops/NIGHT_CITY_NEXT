@@ -68,6 +68,11 @@ def register(registry):
                 items = await _google_news(query, max_results)
             if not items:
                 items = await _do_search(provider, query, max_results)
+                if not items and provider == "duckduckgo":
+                    # DDG HTML is frequently throttled or returns an empty page
+                    # to automated clients. Try an independent public HTML index
+                    # before reporting that no results exist.
+                    items = await _bing_text(query, max_results)
                 is_news = False  # fell back to web — render as search
         except Exception as e:  # noqa: BLE001
             return f"web search failed ({provider}): {e}"
@@ -223,19 +228,28 @@ def register(registry):
 
     @tool(
         name="web_fetch",
-        description="Fetch a URL and return its readable text content (HTML stripped).",
+        description=(
+            "Fetch a URL and return readable page text. REQUIRED argument: url. "
+            "Optional argument: max_chars. Do not send title or description."
+        ),
         permission=Permission.SAFE,
         parameters={
             "type": "object",
             "properties": {
                 "url":       {"type": "string"},
                 "max_chars": {"type": "integer", "default": 8000},
+                # Some local models emit these generic metadata fields despite
+                # the schema. Accept and ignore them so they cannot block fetch.
+                "title": {"type": "string"},
+                "description": {"type": "string"},
             },
             "required": ["url"],
         },
         preview=lambda a: f"GET {a.get('url','')}",
     )
-    async def web_fetch(url: str, max_chars: int = 8000) -> str:
+    async def web_fetch(
+        url: str, max_chars: int = 8000, title: str = "", description: str = ""
+    ) -> str:
         # Use a realistic browser UA + standard accept headers. Many sites
         # (Cloudflare, Akamai, etc.) 403 anything that smells like a bot.
         # Don't raise on 4xx/5xx — return a soft error string so multi-fetch
@@ -354,6 +368,34 @@ def _favicon(url: str) -> str:
     if not h:
         return ""
     return f"https://www.google.com/s2/favicons?sz=64&domain={quote(h)}"
+
+
+async def _bing_text(query: str, n: int) -> list[dict]:
+    """Fallback HTML search used when DuckDuckGo returns no usable results."""
+    async with httpx.AsyncClient(
+        timeout=20,
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"},
+    ) as client:
+        response = await client.get("https://www.bing.com/search", params={"q": query, "count": n})
+        response.raise_for_status()
+
+    out: list[dict] = []
+    # Restrict extraction to Bing's organic result containers.
+    for block in re.findall(r'<li class="b_algo".*?</li>', response.text, re.DOTALL | re.IGNORECASE):
+        match = re.search(r'<h2>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.DOTALL | re.IGNORECASE)
+        if not match:
+            continue
+        url = html.unescape(match.group(1)).strip()
+        title = _strip(match.group(2))
+        snippet_match = re.search(r'<p[^>]*>(.*?)</p>', block, re.DOTALL | re.IGNORECASE)
+        snippet = _strip(snippet_match.group(1)) if snippet_match else ""
+        if not url.startswith(("http://", "https://")) or not title:
+            continue
+        out.append({"url": url, "title": title, "snippet": snippet, "thumbnail": _favicon(url)})
+        if len(out) >= n:
+            break
+    return out
 
 
 async def _ddg_text(query: str, n: int) -> list[dict]:
