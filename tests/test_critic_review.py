@@ -55,6 +55,30 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(review.startswith("unavailable:"))
         self.assertIsNone(brain.last_messages)
 
+    async def test_critic_revision_is_tool_free_and_uses_review_findings(self):
+        brain = FakeBrain(BrainReply(text="Я отвечаю как qwen3:4b. Тест основного чата пройден."))
+        orch = self.make_orchestrator(brain)
+
+        revised = await orch._revise_after_critic(
+            "Назови модель и подтверди прохождение теста.",
+            "В конфигурации указана openai_compatible.",
+            "VERDICT: NEEDS_WORK\\nНе названо имя модели и нет прямого ответа.",
+        )
+
+        self.assertIn("qwen3:4b", revised)
+        self.assertIn("Тест основного чата пройден", revised)
+        self.assertEqual(brain.last_schemas, [])
+        self.assertIn("QUALITY REVIEW", brain.last_messages[-1]["content"])
+
+    async def test_critic_revision_keeps_original_answer_on_empty_revision(self):
+        brain = FakeBrain(BrainReply(text="  "))
+        orch = self.make_orchestrator(brain)
+
+        revised = await orch._revise_after_critic("request", "original answer", "needs work")
+
+        self.assertEqual(revised, "original answer")
+        self.assertEqual(brain.last_schemas, [])
+
 
 if __name__ == "__main__":
     unittest.main()
