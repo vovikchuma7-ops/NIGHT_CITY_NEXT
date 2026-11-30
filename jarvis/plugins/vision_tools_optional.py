@@ -41,6 +41,12 @@ def register(registry):
     except ImportError:
         _cv_ok = False
 
+    model_name = str(getattr(cfg.model, "model", "")).lower()
+    _vision_model_ok = any(
+        marker in model_name
+        for marker in ("-vl", "vl:", "vision", "llava", "moondream", "pixtral", "minicpm-v", "internvl", "gemma3")
+    )
+
     @tool(
         name="screenshot",
         description="Capture the primary screen and save a PNG. Requires user confirmation (no silent capture).",
@@ -171,157 +177,165 @@ def register(registry):
         }
         return "__JARVIS_MEDIA__" + _json.dumps(payload, ensure_ascii=False)
 
-    @tool(
-        name="webcam_see",
-        description=(
-            "★ ONE-SHOT VISION ON THE WEBCAM — captures a frame AND analyzes "
-            "it with the multimodal model in a single tool call. Use this for "
-            "ANY 'look at what I'm holding / what am I showing / can you see "
-            "this / describe what you see' request. Pushes the frame to the "
-            "Media Bay and returns the visual analysis. "
-            "DO NOT chain webcam_snapshot + analyze_image manually — call "
-            "webcam_see instead."
-        ),
-        permission=Permission.SAFE,
-        parameters={
-            "type": "object",
-            "properties": {
-                "question": {
-                    "type": "string",
-                    "default": "Describe in detail what you see in this image. Identify any objects the user is holding or showing.",
+    if (_vision_model_ok and _cv_ok):
+        @tool(
+            name="webcam_see",
+            description=(
+                "★ ONE-SHOT VISION ON THE WEBCAM — captures a frame AND analyzes "
+                "it with the multimodal model in a single tool call. Use this for "
+                "ANY 'look at what I'm holding / what am I showing / can you see "
+                "this / describe what you see' request. Pushes the frame to the "
+                "Media Bay and returns the visual analysis. "
+                "DO NOT chain webcam_snapshot + analyze_image manually — call "
+                "webcam_see instead."
+            ),
+            permission=Permission.SAFE,
+            parameters={
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "default": "Describe in detail what you see in this image. Identify any objects the user is holding or showing.",
+                    },
                 },
             },
-        },
-        preview=lambda a: "webcam_see (snapshot + vision)",
-    )
-    async def webcam_see(question: str = "Describe in detail what you see in this image. Identify any objects the user is holding or showing.") -> str:
-        if not _cv_ok:
-            return "opencv-python not installed"
-        import base64, json as _json
-        import cv2
-        cap = cv2.VideoCapture(0)
-        if not cap.isOpened():
-            return "no webcam"
-        # Discard a few warmup frames — many webcams need 2-3 reads to expose properly.
-        for _ in range(4):
-            cap.read()
-        ok, frame = cap.read()
-        cap.release()
-        if not ok or frame is None:
-            return "webcam capture failed"
-        # Save + encode
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        fname = f"webcam-see-{ts}.png"
-        path = snap_dir / fname
-        cv2.imwrite(str(path), frame)
-        ok_enc, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
-        if not ok_enc:
-            return f"saved {path} but encoding failed"
-        b64 = base64.b64encode(buf.tobytes()).decode()
-        data_url = f"data:image/jpeg;base64,{b64}"
+            preview=lambda a: "webcam_see (snapshot + vision)",
+        )
+        async def webcam_see(question: str = "Describe in detail what you see in this image. Identify any objects the user is holding or showing.") -> str:
+            if not _cv_ok:
+                return "opencv-python not installed"
+            import base64, json as _json
+            import cv2
+            cap = cv2.VideoCapture(0)
+            if not cap.isOpened():
+                return "no webcam"
+            # Discard a few warmup frames — many webcams need 2-3 reads to expose properly.
+            for _ in range(4):
+                cap.read()
+            ok, frame = cap.read()
+            cap.release()
+            if not ok or frame is None:
+                return "webcam capture failed"
+            # Save + encode
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            fname = f"webcam-see-{ts}.png"
+            path = snap_dir / fname
+            cv2.imwrite(str(path), frame)
+            ok_enc, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            if not ok_enc:
+                return f"saved {path} but encoding failed"
+            b64 = base64.b64encode(buf.tobytes()).decode()
+            data_url = f"data:image/jpeg;base64,{b64}"
 
-        # Multimodal call
-        brain = registry.services.get("brain")
-        if brain is None:
+            # Multimodal call
+            brain = registry.services.get("brain")
+            if brain is None:
+                from ..core.brain import LLMBrain
+                brain = LLMBrain(registry.cfg)
+                close_after = True
+            else:
+                close_after = False
+            messages = [
+                {"role": "system", "content": "You are a precise vision analyst. Identify objects, colors, text, hand positions. Be specific."},
+                {"role": "user", "content": question, "attachments": [{"type": "image", "data_url": data_url}]},
+            ]
+            try:
+                reply = await brain.chat(messages, tool_schemas=[])
+                analysis = reply.text or "(no vision output)"
+            except Exception as e:  # noqa: BLE001
+                analysis = f"vision call failed: {e}"
+            finally:
+                if close_after:
+                    await brain.aclose()
+
+            # Push to Media Bay so user sees the frame too. The summary becomes
+            # the text the model sees as the tool result (orchestrator extracts
+            # `summary` from the media payload), so put the full analysis there.
+            url = f"/api/files/screenshots/{fname}"
+            media = {
+                "kind": "image",
+                "items": [{
+                    "url":       url,
+                    "thumbnail": url,
+                    "title":     f"webcam frame · {ts}",
+                    "snippet":   analysis[:280],
+                    "source":    "local cam",
+                }],
+                "summary": f"Webcam analysis:\n{analysis}",
+            }
+            return "__JARVIS_MEDIA__" + _json.dumps(media, ensure_ascii=False)
+
+
+    if (_vision_model_ok):
+        @tool(
+            name="analyze_image",
+            description=(
+                "VISION Q&A on an already-saved image file. Use for screenshots "
+                "OR webcam frames captured in a previous step. For 'look at me / "
+                "what am I holding' the correct first call is `webcam_see` "
+                "(which combines snapshot + analysis)."
+            ),
+            permission=Permission.SAFE,
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path":     {"type": "string"},
+                    "question": {"type": "string", "default": "Describe what you see in detail."},
+                },
+                "required": ["path"],
+            },
+            preview=lambda a: f"vision: analyze {a.get('path','?')}",
+        )
+        async def analyze_image(path: str, question: str = "Describe what you see in detail.") -> str:
+            import base64, mimetypes
             from ..core.brain import LLMBrain
-            brain = LLMBrain(registry.cfg)
-            close_after = True
-        else:
-            close_after = False
-        messages = [
-            {"role": "system", "content": "You are a precise vision analyst. Identify objects, colors, text, hand positions. Be specific."},
-            {"role": "user", "content": question, "attachments": [{"type": "image", "data_url": data_url}]},
-        ]
-        try:
-            reply = await brain.chat(messages, tool_schemas=[])
-            analysis = reply.text or "(no vision output)"
-        except Exception as e:  # noqa: BLE001
-            analysis = f"vision call failed: {e}"
-        finally:
-            if close_after:
-                await brain.aclose()
+            from ..utils.files import expand
+            # Accept absolute path, project-relative, or /api/files/... URL.
+            p_raw = path
+            if p_raw.startswith("/api/files/"):
+                rel = p_raw[len("/api/files/"):]
+                p = registry.cfg.abs_path("data/" + rel)
+            else:
+                p = expand(p_raw)
+                if not p.is_absolute():
+                    p = registry.cfg.abs_path(str(p))
+            if not p.exists():
+                return f"not found: {p}"
+            mime = mimetypes.guess_type(str(p))[0] or "image/png"
+            b64 = base64.b64encode(p.read_bytes()).decode()
+            data_url = f"data:{mime};base64,{b64}"
 
-        # Push to Media Bay so user sees the frame too. The summary becomes
-        # the text the model sees as the tool result (orchestrator extracts
-        # `summary` from the media payload), so put the full analysis there.
-        url = f"/api/files/screenshots/{fname}"
-        media = {
-            "kind": "image",
-            "items": [{
-                "url":       url,
-                "thumbnail": url,
-                "title":     f"webcam frame · {ts}",
-                "snippet":   analysis[:280],
-                "source":    "local cam",
-            }],
-            "summary": f"Webcam analysis:\n{analysis}",
-        }
-        return "__JARVIS_MEDIA__" + _json.dumps(media, ensure_ascii=False)
+            brain: LLMBrain = registry.services.get("brain")  # injected at startup
+            # Fall back to a fresh brain if services dict doesn't have one.
+            if brain is None:
+                brain = LLMBrain(registry.cfg)
+                close_after = True
+            else:
+                close_after = False
 
-    @tool(
-        name="analyze_image",
-        description=(
-            "VISION Q&A on an already-saved image file. Use for screenshots "
-            "OR webcam frames captured in a previous step. For 'look at me / "
-            "what am I holding' the correct first call is `webcam_see` "
-            "(which combines snapshot + analysis)."
-        ),
-        permission=Permission.SAFE,
-        parameters={
-            "type": "object",
-            "properties": {
-                "path":     {"type": "string"},
-                "question": {"type": "string", "default": "Describe what you see in detail."},
-            },
-            "required": ["path"],
-        },
-        preview=lambda a: f"vision: analyze {a.get('path','?')}",
-    )
-    async def analyze_image(path: str, question: str = "Describe what you see in detail.") -> str:
-        import base64, mimetypes
-        from ..core.brain import LLMBrain
-        from ..utils.files import expand
-        # Accept absolute path, project-relative, or /api/files/... URL.
-        p_raw = path
-        if p_raw.startswith("/api/files/"):
-            rel = p_raw[len("/api/files/"):]
-            p = registry.cfg.abs_path("data/" + rel)
-        else:
-            p = expand(p_raw)
-            if not p.is_absolute():
-                p = registry.cfg.abs_path(str(p))
-        if not p.exists():
-            return f"not found: {p}"
-        mime = mimetypes.guess_type(str(p))[0] or "image/png"
-        b64 = base64.b64encode(p.read_bytes()).decode()
-        data_url = f"data:{mime};base64,{b64}"
+            messages = [
+                {"role": "system", "content": "You are a vision analyst. Be concise, factual, structured."},
+                {
+                    "role": "user",
+                    "content": question,
+                    "attachments": [{"type": "image", "data_url": data_url}],
+                },
+            ]
+            try:
+                reply = await brain.chat(messages, tool_schemas=[])
+                return reply.text or "(no analysis)"
+            finally:
+                if close_after:
+                    await brain.aclose()
 
-        brain: LLMBrain = registry.services.get("brain")  # injected at startup
-        # Fall back to a fresh brain if services dict doesn't have one.
-        if brain is None:
-            brain = LLMBrain(registry.cfg)
-            close_after = True
-        else:
-            close_after = False
-
-        messages = [
-            {"role": "system", "content": "You are a vision analyst. Be concise, factual, structured."},
-            {
-                "role": "user",
-                "content": question,
-                "attachments": [{"type": "image", "data_url": data_url}],
-            },
-        ]
-        try:
-            reply = await brain.chat(messages, tool_schemas=[])
-            return reply.text or "(no analysis)"
-        finally:
-            if close_after:
-                await brain.aclose()
 
     registry.add_pending("vision_tools_optional")
     registry.register_plugin(PluginInfo(
         name="vision_tools_optional",
-        description="OPTIONAL vision: screenshots, OCR, webcam capture, vision Q&A.",
+        description=(
+            "OPTIONAL vision: screenshots, OCR and webcam capture. "
+            + ("Multimodal image analysis enabled." if _vision_model_ok else
+               "Image Q&A disabled: configured model is not recognized as multimodal.")
+        ),
         permissions_needed=[Permission.CAUTION, Permission.DANGEROUS],
     ))
