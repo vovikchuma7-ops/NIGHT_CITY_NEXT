@@ -7,7 +7,7 @@ class VisionAgent(Agent):
     def __init__(self) -> None:
         super().__init__(
             name="vision",
-            description="OPTIONAL: screenshot / OCR / webcam analysis.",
+            description="OPTIONAL: screenshot and OCR; image Q&A requires a configured multimodal model.",
             system_prompt=(
                 "You are the VISION agent. Only act when the user explicitly asks "
                 "for screen or camera input. Always describe what you intend to capture "
