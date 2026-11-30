@@ -31,6 +31,21 @@ def test_web_search_and_browser_tools_are_enabled_for_default_setup():
     assert cfg.plugins["browser_tools"].enabled is True
 
 
+def test_enabled_web_plugins_register_their_tools():
+    from jarvis.config import load_config
+    from jarvis.plugins.registry import PluginRegistry
+
+    cfg = load_config()
+    registry = PluginRegistry(cfg)
+    registry.load_all()
+    names = {tool.name for tool in registry.all_tools()}
+
+    assert "web_search" in names
+    assert "web_fetch" in names
+    assert "browser_open" in names
+    assert "browser_current" in names
+
+
 def test_local_ollama_is_configured_without_api_key():
     status = _model_configuration_status(_cfg("http://localhost:11434/v1"))
 
