@@ -83,7 +83,7 @@ def register(registry):
         @tool(
             name="ocr_image",
             description="Run OCR on an image file and return extracted text. Requires tesseract.",
-            permission=Permission.DANGEROUS,
+            permission=Permission.SAFE,
             parameters={
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
