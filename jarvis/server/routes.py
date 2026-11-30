@@ -53,6 +53,9 @@ _HALLUCINATION_RE = re.compile(
     | you[\s,.!?]*
     | (?:oh|ohh+|uh|uhh+|um|umm+|hmm+|hm|ah|ahh+|aha|eh|ehh+|mm+|er|err+
         |huh|ugh|oof|whoa|oops|mhm|uh[\s-]*huh|oh\s+my)[\s,.!?…]*
+    | спасибо\s+за\s+(?:просмотр|прослушивание)[\s,.!?]*
+    | (?:пожалуйста\s+)?подписывайтесь\s+на\s+канал[\s,.!?]*
+    | (?:хм+|эм+|мм+|м-м)[\s,.!?…]*
     | [.!?,…\s♪♫]+
     )
     \s*$""",
