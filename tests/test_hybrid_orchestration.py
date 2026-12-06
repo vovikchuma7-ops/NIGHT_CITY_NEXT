@@ -6,9 +6,11 @@ from jarvis.agents.code import CodeAgent
 from jarvis.agents.file import FileAgent
 from jarvis.agents.manager import ManagerAgent
 from jarvis.agents.research import ResearchAgent
-from jarvis.core.brain import BrainReply
+from jarvis.core.brain import BrainReply, ToolCall
 from jarvis.core.events import Event, EventKind
-from jarvis.core.orchestrator import Orchestrator, _research_task_requires_page_fetch, _specialist_tool_outcome
+from jarvis.core.orchestrator import (
+    Orchestrator, _first_search_result_url, _research_task_requires_page_fetch, _specialist_tool_outcome,
+)
 
 
 class QueueBrain:
@@ -153,6 +155,58 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("web_search, web_fetch", plan[0]["task"])
         self.assertIn("run_python", plan[1]["task"])
 
+    async def test_research_auto_fetches_url_returned_by_search_when_model_stops_early(self):
+        brain = QueueBrain([
+            BrainReply(text="", tool_calls=[
+                ToolCall("web_search", {"query": "official Ollama documentation"}, "", None)
+            ]),
+            BrainReply(text="The fetched page contains three verifiable facts."),
+        ])
+        orch = self.make_orchestrator(brain)
+        orch.agents.add(ResearchAgent())
+        orch.registry = SimpleNamespace(
+            all_tools=lambda: [
+                SimpleNamespace(name="web_search"),
+                SimpleNamespace(name="web_fetch"),
+            ],
+            get=lambda name: None,
+        )
+        called = []
+
+        async def fake_invoke(tc):
+            called.append((tc.name, tc.args))
+            if tc.name == "web_search":
+                result = "Found 1 result: Official Ollama docs — https://ollama.com/docs"
+            else:
+                result = (
+                    "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\n"
+                    "REQUESTED_URL: https://ollama.com/docs\n"
+                    "FINAL_URL: https://ollama.com/docs\nCONTENT_CHARS: 120\n"
+                    "EXTRACTED_TEXT_BEGIN\nOllama docs page text with three facts.\n"
+                    "EXTRACTED_TEXT_END"
+                )
+            orch._history.append({"role": "user", "content": result})
+            yield Event(
+                EventKind.TOOL_RESULT,
+                text=result,
+                payload={"tool": tc.name, "ok": True, "result_text": result},
+            )
+
+        orch._invoke_tool = fake_invoke
+        events = [event async for event in orch._run_specialist_task(
+            "research",
+            "Required registered tools, in order: web_search, web_fetch\n"
+            "Find official Ollama docs, fetch the returned URL and extract three facts.",
+            "1. Use web_search for official Ollama documentation.\n"
+            "2. Use web_fetch on the returned URL and extract three facts.",
+            [],
+        )]
+        terminal = next(event for event in events if event.payload.get("task_status"))
+        self.assertEqual([name for name, _ in called], ["web_search", "web_fetch"])
+        self.assertEqual(called[1][1]["url"], "https://ollama.com/docs")
+        self.assertEqual(terminal.payload["task_status"], "COMPLETED")
+        self.assertEqual(terminal.payload["tool_successes"], 2)
+
     async def test_specialist_retries_once_when_required_tool_was_not_called(self):
         brain = QueueBrain([
             BrainReply(text="I will run the calculation now."),
@@ -182,6 +236,21 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             "1. Use web_search to find a page.\n2. Use web_fetch to read it."
         )
         self.assertIsNone(plan)
+
+
+def test_search_result_url_extraction_uses_only_returned_urls():
+    summary = (
+        "Found 2 results: "
+        "1. Official Ollama docs — https://ollama.com/docs "
+        "2. Unrelated result — https://example.test/page"
+    )
+    assert _first_search_result_url(summary) == "https://ollama.com/docs"
+    assert _first_search_result_url(summary, require_ollama=True) == "https://ollama.com/docs"
+
+
+def test_search_result_url_extraction_rejects_non_ollama_results_when_required():
+    summary = "Found 1 result: https://example.test/ollama-documentation"
+    assert _first_search_result_url(summary, require_ollama=True) is None
 
 
 def test_content_based_research_requires_fetching_a_source_page():
@@ -231,6 +300,18 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
         payload={"ok": True},
     )
     assert _specialist_tool_outcome("web_fetch", fetched) == "success"
+
+
+def test_fetch_requires_actual_excerpt_and_keeps_page_text_separate_from_metadata():
+    header = "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\nCONTENT_CHARS: 200\n"
+    for excerpt, expected in [
+        ("", "failure"),
+        (" \n ", "failure"),
+        ("An example request timed out. FETCH_ERROR: is an error label.", "success"),
+    ]:
+        result = header + "EXTRACTED_TEXT_BEGIN\n" + excerpt + "\nEXTRACTED_TEXT_END"
+        event = Event(EventKind.TOOL_RESULT, text=result, payload={"ok": True})
+        assert _specialist_tool_outcome("web_fetch", event) == expected
 
 
 if __name__ == "__main__":

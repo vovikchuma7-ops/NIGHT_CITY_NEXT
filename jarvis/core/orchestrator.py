@@ -13,6 +13,7 @@ import time
 from typing import Any, AsyncIterator, TYPE_CHECKING
 
 import json
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from .semantic_memory import SemanticMemory
@@ -40,6 +41,23 @@ from .responses import core_reply
 from .style import clean_assistant_text, is_malformed_reply
 
 MEDIA_PREFIX = "__JARVIS_MEDIA__"
+
+
+def _first_search_result_url(result_text: str, *, require_ollama: bool = False) -> str | None:
+    """Return the first usable URL from a real web_search result summary."""
+    for match in re.findall(r"https?://[^\s<>\"']+", result_text or "", flags=re.IGNORECASE):
+        candidate = match.rstrip(".,;:)]}")
+        try:
+            parsed = urlparse(candidate)
+        except ValueError:
+            continue
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme not in {"http", "https"} or not host:
+            continue
+        if require_ollama and not (host == "ollama.com" or host.endswith(".ollama.com")):
+            continue
+        return candidate
+    return None
 
 log = logging.getLogger("jarvis.orchestrator")
 
@@ -761,6 +779,19 @@ class Orchestrator:
     def _self_capability_reply(self, user_text: str) -> str | None:
         """Answer direct identity/capability questions from live runtime data."""
         text = (user_text or "").strip()
+        # Operational multi-step requests can mention "which tools were actually
+        # run" or similar phrases. Do not let the broad capability-question
+        # fast path swallow those requests before MANAGER and specialists run.
+        # Unit tests and lightweight callers may construct Orchestrator via
+        # __new__ without initializing the runtime registries. In that case,
+        # keep the capability helper side-effect-free and use the normal path.
+        if (
+            getattr(self, "agents", None) is not None
+            and hasattr(self, "_active_agent")
+            and self._active_agent is None
+            and self._should_use_hybrid(text)
+        ):
+            return None
         asks_identity = bool(re.search(
             r"\b(?:какая\s+(?:языковая\s+)?модель|назови\s+(?:свою\s+)?модель|"
             r"что\s+за\s+модель|кто\s+ты|представься|what\s+model|which\s+model|who\s+are\s+you)\b",
@@ -1145,6 +1176,8 @@ class Orchestrator:
         tool_calls = successes = blocked = failures = 0
         successful_tools: set[str] = set()
         attempted_tools: set[str] = set()
+        search_result_urls: list[str] = []
+        automatic_fetch_done = False
         no_call_retries = 0
         registered_for_task = {str(t.name) for t in self.registry.all_tools()}
         required_tools = {
@@ -1207,6 +1240,14 @@ class Orchestrator:
                             if outcome == "success":
                                 successes += 1
                                 successful_tools.add(tc.name)
+                                if tc.name == "web_search":
+                                    search_text = str(ev.payload.get("result_text") or ev.text or "")
+                                    require_ollama = bool(re.search(r"ollama", task, re.IGNORECASE))
+                                    found_url = _first_search_result_url(
+                                        search_text, require_ollama=require_ollama
+                                    )
+                                    if found_url:
+                                        search_result_urls.append(found_url)
                             elif outcome == "blocked":
                                 blocked += 1
                             else:
@@ -1215,6 +1256,44 @@ class Orchestrator:
                                 f"TOOL {tc.name} | outcome={outcome.upper()} | {ev.text[:1200]}"
                             )
                         yield ev
+
+                    # Small local models sometimes stop after search or emit a
+                    # malformed web_fetch call. If the user explicitly required
+                    # both tools, bridge the dependency deterministically using
+                    # the URL in the actual search result (never model memory).
+                    if (
+                        tc.name == "web_search"
+                        and "web_fetch" in required_tools
+                        and "web_fetch" not in successful_tools
+                        and not automatic_fetch_done
+                    ):
+                        automatic_fetch_done = True
+                        fetch_url = search_result_urls[0] if search_result_urls else None
+                        if fetch_url:
+                            log.info("research auto-followup: web_fetch using URL returned by web_search")
+                            tool_calls += 1
+                            attempted_tools.add("web_fetch")
+                            async for fetch_event in self._invoke_tool(
+                                ToolCall("web_fetch", {"url": fetch_url}, "", None)
+                            ):
+                                if fetch_event.kind == EventKind.TOOL_RESULT:
+                                    fetch_outcome = _specialist_tool_outcome("web_fetch", fetch_event)
+                                    if fetch_outcome == "success":
+                                        successes += 1
+                                        successful_tools.add("web_fetch")
+                                    elif fetch_outcome == "blocked":
+                                        blocked += 1
+                                    else:
+                                        failures += 1
+                                    collected.append(
+                                        f"TOOL web_fetch | outcome={fetch_outcome.upper()} | "
+                                        f"{fetch_event.text[:1200]}"
+                                    )
+                                yield fetch_event
+                        else:
+                            collected.append(
+                                "Required web_fetch was not run: web_search returned no usable URL."
+                            )
             else:
                 hop_limit_reached = True
                 collected.append("Stopped at the five-hop safety limit.")
@@ -2260,26 +2339,26 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
 
     result = (event.text or "").strip()
     lowered = result.casefold()
-    if "timed out" in lowered or "timeout after" in lowered:
-        return "failure"
-
-    # web_fetch returns a structured evidence envelope even for HTTP errors.
-    # A successful tool invocation is not a successful page retrieval:
-    # require a 2xx status, non-empty extracted text, and the closing marker.
     if tool_name == "web_fetch":
-        status = re.search(r"(?im)^HTTP_STATUS:\s*(\d{3})\s*$", result)
-        chars = re.search(r"(?im)^CONTENT_CHARS:\s*(\d+)\s*$", result)
+        header, begin, body = result.partition("\nEXTRACTED_TEXT_BEGIN\n")
+        excerpt, end, trailing = body.rpartition("\nEXTRACTED_TEXT_END")
+        status = re.search(r"(?m)^HTTP_STATUS:[ \t]*(\d{3})[ \t]*$", header)
+        chars = re.search(r"(?m)^CONTENT_CHARS:[ \t]*(\d+)[ \t]*$", header)
         if (
-            not result.startswith("WEB_FETCH_EVIDENCE")
+            header.split("\n", 1)[0] != "WEB_FETCH_EVIDENCE"
             or not status
             or not 200 <= int(status.group(1)) < 300
             or not chars
             or int(chars.group(1)) <= 0
-            or "EXTRACTED_TEXT_BEGIN" not in result
-            or "EXTRACTED_TEXT_END" not in result
-            or "FETCH_ERROR:" in result
+            or not (begin and end and excerpt.strip())
+            or trailing.strip()
+            or "FETCH_ERROR:" in header
         ):
             return "failure"
+        return "success"
+
+    if "timed out" in lowered or "timeout after" in lowered:
+        return "failure"
 
     # Existing shell/code tools report process exit status in their text result.
     if tool_name in {
