@@ -54,9 +54,18 @@ def render(clips, target, progress):
                 source += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                 audio = "1:a:0"
             segment = folder / f"clip{index}.mp4"
+            filters = ["scale=1280:720:force_original_aspect_ratio=decrease",
+                       "pad=1280:720:(ow-iw)/2:(oh-ih)/2", "setsar=1", "fps=25"]
+            effect = clip.get("effect", "none")
+            if effect == "mono":
+                filters.append("hue=s=0")
+            elif effect == "fade":
+                fade = min(0.35, (end - start) / 2)
+                filters.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={end-start-fade}:d={fade}"])
+            elif effect != "none":
+                raise ValueError("Неизвестный эффект")
             run("ffmpeg", "-nostdin", "-v", "error", *source, "-map", video, "-map", audio,
-                "-t", str(end-start), "-vf",
-                "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25",
+                "-t", str(end-start), "-vf", ",".join(filters),
                 "-filter_threads", "1", "-threads", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", str(segment))
             segments.append(f"file '{segment.name}'")
@@ -96,7 +105,7 @@ def main():
     def draw(index=0):
         listing.delete(0, "end")
         for c in clips:
-            listing.insert("end", f"{Path(c['file']).name}    {c['start']:.2f} – {c['end']:.2f} сек")
+            listing.insert("end", f"{Path(c['file']).name}    {c['start']:.2f} – {c['end']:.2f} сек    {c.get('effect', 'none')}")
         if clips:
             listing.selection_set(min(index, len(clips)-1))
 
@@ -121,6 +130,23 @@ def main():
             clip[key] = value
         validate(clip)
         clips[i] = clip
+        draw(i)
+
+    def split():
+        i = selected()
+        clip = clips[i]
+        point = simpledialog.askfloat("Разрез", "Время в исходном клипе, сек",
+                                      initialvalue=(clip["start"] + clip["end"]) / 2)
+        if point is None:
+            return
+        if not clip["start"] < point < clip["end"]:
+            raise ValueError("Точка разреза должна быть внутри клипа")
+        clips[i:i+1] = [dict(clip, end=point), dict(clip, start=point)]
+        draw(i+1)
+
+    def set_effect(value):
+        i = selected()
+        clips[i]["effect"] = value
         draw(i)
 
     def move():
@@ -167,6 +193,7 @@ def main():
         path = fd.asksaveasfilename(defaultextension=".mp4", filetypes=[("MP4","*.mp4")])
         if not path:
             return
+        menu.entryconfigure("Эффект клипа", state="disabled")
         for button in bar.winfo_children():
             button.configure(state="disabled")
 
@@ -185,12 +212,19 @@ def main():
             done,text=events.get()
             status.set(text)
             if done:
+                menu.entryconfigure("Эффект клипа", state="normal")
                 for button in bar.winfo_children():
                     button.configure(state="normal")
                 return
         root.after(100,poll)
 
-    for label, fn in [("Добавить",add),("Границы",trim),("Выше",move),("Убрать",remove),
+    menu = tk.Menu(root)
+    effects = tk.Menu(menu, tearoff=False)
+    for title, effect in [("Исходный цвет", "none"), ("Чёрно-белый", "mono"), ("Из чёрного и в чёрный", "fade")]:
+        effects.add_command(label=title, command=lambda e=effect: guarded(lambda: set_effect(e)))
+    menu.add_cascade(label="Эффект клипа", menu=effects)
+    root.configure(menu=menu)
+    for label, fn in [("Добавить",add),("Границы",trim),("Разрез",split),("Выше",move),("Убрать",remove),
                       ("Открыть",load),("Сохранить",save),("Экспорт MP4",export)]:
         tk.Button(bar,text=label,command=lambda f=fn:guarded(f)).pack(side="left",padx=2)
     root.mainloop()
