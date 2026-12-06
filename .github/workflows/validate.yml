@@ -27,6 +27,15 @@ jobs:
           python -m pip install -r requirements.txt pytest
       - name: Compile backend and test sources
         run: python -m compileall -q jarvis tests
+      - name: Enable the real MP4 export regression test
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Run backend test suite
         run: python -m pytest -q tests
 
