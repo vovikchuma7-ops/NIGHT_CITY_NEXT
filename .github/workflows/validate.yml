@@ -36,6 +36,21 @@ jobs:
           fi
           ffmpeg -version
           ffprobe -version
+      - name: Enable MP4 export on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          ffmpeg -version
+          ffprobe -version
+      - name: Verify the editor window starts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -c "import tkinter as tk; from unittest.mock import patch; import video_studio; loop = tk.Tk.mainloop; start = lambda root: (root.after(200, root.destroy), loop(root)); patch.object(tk.Tk, 'mainloop', start).start(); video_studio.main()"
       - name: Run backend test suite
         run: python -m pytest -q tests
 
