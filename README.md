@@ -121,42 +121,14 @@ Cloud assistants rent you intelligence and read your data. JARVIS doesn't.
 
 ---
 
-## 🚀 Quick Start
+## Запуск NIGHT CITY на Windows
 
-> **Requirements:** Windows 10/11 · Python 3.10+ · Node 18+ · an NVIDIA GPU (recommended,
-> for image/3D/Whisper) · and an LLM endpoint (e.g. [Ollama](https://ollama.com) or
-> [LM Studio](https://lmstudio.ai) running locally — or an API key).
+Для этой версии используйте ветку `repair/capability-fastpath-priority-2026-12` репозитория `vovikchuma7-ops/NIGHT_CITY_NEXT`. Установите Python 3.11, Node.js LTS и Ollama. При установке Python включите добавление в PATH.
 
-```bat
-:: 1. Clone
-git clone https://github.com/Dix01/JARVIS.git
-cd JARVIS
-
-:: 2. Install backend venv + frontend deps + Electron
-setup.bat
-
-:: 3. Configure
-copy .env.example .env
-notepad .env          :: put your API key(s) here (optional for local models)
-notepad config.yaml   :: point `model.endpoint` at your LLM
-
-:: 4. Launch
-run.bat
-```
-
-Then open the desktop app (Electron) — or visit:
-
-```
-http://127.0.0.1:7341
-```
-
-Developing? `run-dev.bat` gives you hot-reload on the frontend.
-
-> 💡 **No GPU?** It still runs. Image/3D/Whisper degrade gracefully and heavy models
-> load lazily only when first used. Chat, web, memory, vision-via-API, and the full HUD
-> work on any machine.
-
----
+1. Для первой установки откройте `INSTALL_NIGHT_CITY.bat`. Он собирает интерфейс, устанавливает голосовые компоненты и предлагает загрузить модель, если она отсутствует.
+2. Для обычного запуска откройте `START_NIGHT_CITY.bat`. Адрес чата — http://127.0.0.1:7341.
+3. Для обновления рабочей Git-копии откройте `UPDATE_AND_VERIFY_NIGHT_CITY.bat`. Он обновит текущую repair-ветку, запустит тесты и соберёт интерфейс.
+4. Для монтажа откройте `VIDEO_STUDIO.bat`. Требуются FFmpeg с libx264 и ffprobe в PATH. Добавьте видео или аудио, задайте границы в секундах, расставьте клипы по порядку и выберите новое имя для MP4. Сохранённый проект ссылается на исходные файлы по их полным путям.
 
 ## 🧩 Configure the model
 
