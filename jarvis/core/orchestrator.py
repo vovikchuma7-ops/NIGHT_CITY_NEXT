@@ -2339,26 +2339,26 @@ def _specialist_tool_outcome(tool_name: str, event: Event) -> str:
 
     result = (event.text or "").strip()
     lowered = result.casefold()
-    if "timed out" in lowered or "timeout after" in lowered:
-        return "failure"
-
-    # web_fetch returns a structured evidence envelope even for HTTP errors.
-    # A successful tool invocation is not a successful page retrieval:
-    # require a 2xx status, non-empty extracted text, and the closing marker.
     if tool_name == "web_fetch":
-        status = re.search(r"(?im)^HTTP_STATUS:\s*(\d{3})\s*$", result)
-        chars = re.search(r"(?im)^CONTENT_CHARS:\s*(\d+)\s*$", result)
+        header, begin, body = result.partition("\nEXTRACTED_TEXT_BEGIN\n")
+        excerpt, end, trailing = body.rpartition("\nEXTRACTED_TEXT_END")
+        status = re.search(r"(?m)^HTTP_STATUS:[ \t]*(\d{3})[ \t]*$", header)
+        chars = re.search(r"(?m)^CONTENT_CHARS:[ \t]*(\d+)[ \t]*$", header)
         if (
-            not result.startswith("WEB_FETCH_EVIDENCE")
+            header.split("\n", 1)[0] != "WEB_FETCH_EVIDENCE"
             or not status
             or not 200 <= int(status.group(1)) < 300
             or not chars
             or int(chars.group(1)) <= 0
-            or "EXTRACTED_TEXT_BEGIN" not in result
-            or "EXTRACTED_TEXT_END" not in result
-            or "FETCH_ERROR:" in result
+            or not (begin and end and excerpt.strip())
+            or trailing.strip()
+            or "FETCH_ERROR:" in header
         ):
             return "failure"
+        return "success"
+
+    if "timed out" in lowered or "timeout after" in lowered:
+        return "failure"
 
     # Existing shell/code tools report process exit status in their text result.
     if tool_name in {
