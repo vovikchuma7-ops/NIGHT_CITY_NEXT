@@ -302,5 +302,17 @@ def test_soft_tool_errors_do_not_count_as_completed_specialist_evidence():
     assert _specialist_tool_outcome("web_fetch", fetched) == "success"
 
 
+def test_fetch_requires_actual_excerpt_and_keeps_page_text_separate_from_metadata():
+    header = "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\nCONTENT_CHARS: 200\n"
+    for excerpt, expected in [
+        ("", "failure"),
+        (" \n ", "failure"),
+        ("An example request timed out. FETCH_ERROR: is an error label.", "success"),
+    ]:
+        result = header + "EXTRACTED_TEXT_BEGIN\n" + excerpt + "\nEXTRACTED_TEXT_END"
+        event = Event(EventKind.TOOL_RESULT, text=result, payload={"ok": True})
+        assert _specialist_tool_outcome("web_fetch", event) == expected
+
+
 if __name__ == "__main__":
     unittest.main()
