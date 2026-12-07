@@ -97,8 +97,11 @@ def register(registry):
             except Exception as exc:
                 items = []
                 errors.append(f"{source}: {type(exc).__name__}: {exc}")
-        if ollama_docs_query:
-            items = [item for item in items if _is_host_or_subdomain(item.get("url", ""), "ollama.com")]
+        if ollama_docs_query and not items:
+            try:
+                items = await _ollama_docs_index(effective_query, max_results)
+            except httpx.HTTPError as exc:
+                errors.append(f"Ollama documentation index: {type(exc).__name__}: {exc}")
         if not items:
             reason = "no verified official Ollama documentation results" if ollama_docs_query else "no results"
             details = "; ".join(errors)
@@ -289,7 +292,6 @@ def register(registry):
             ),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
             "Sec-Fetch-Dest": "document",
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "none",
@@ -428,6 +430,30 @@ def _favicon(url: str) -> str:
     if not h:
         return ""
     return f"https://www.google.com/s2/favicons?sz=64&domain={quote(h)}"
+
+
+async def _ollama_docs_index(query: str, limit: int) -> list[dict]:
+    """Search the official documentation index when web providers return no matches."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get("https://docs.ollama.com/llms.txt")
+        response.raise_for_status()
+
+    generic = {"ollama", "official", "documentation", "docs", "site", "com"}
+    terms = set(re.findall(r"[^\W_]+", query.casefold())) - generic
+    matches = []
+    for title, url, description in re.findall(
+        r"(?m)^- \[([^\]\n]+)\]\((https://docs\.ollama\.com/[^\s)]+\.md)\)(?:: ([^\n]*))?$",
+        response.text,
+    ):
+        url = url.removesuffix(".md")
+        words = set(re.findall(r"[^\W_]+", f"{title} {url} {description}".casefold()))
+        score = len(terms & words)
+        if terms and not score:
+            continue
+        section = urlparse(url).path.split("/")[1]
+        matches.append(((score, section in terms), {"title": title, "url": url, "snippet": description}))
+    matches.sort(key=lambda match: match[0], reverse=True)
+    return [item for _, item in matches[:max(0, limit)]]
 
 
 def _unwrap_bing_redirect(url: str) -> str:

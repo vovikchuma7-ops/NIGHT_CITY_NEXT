@@ -160,10 +160,13 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             BrainReply(text="", tool_calls=[
                 ToolCall("web_search", {"query": "official Ollama documentation"}, "", None)
             ]),
-            BrainReply(text="The fetched page contains three verifiable facts."),
+            BrainReply(text="The fetched page contains three verifiable facts.", tool_calls=[
+                ToolCall("web_fetch", {"url": "https://ollama.com/api"}, "", None)
+            ]),
         ])
         orch = self.make_orchestrator(brain)
         orch.agents.add(ResearchAgent())
+        orch._tool_schemas = lambda: [{"name": "web_search"}, {"name": "web_fetch"}]
         orch.registry = SimpleNamespace(
             all_tools=lambda: [
                 SimpleNamespace(name="web_search"),
@@ -204,6 +207,8 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
         terminal = next(event for event in events if event.payload.get("task_status"))
         self.assertEqual([name for name, _ in called], ["web_search", "web_fetch"])
         self.assertEqual(called[1][1]["url"], "https://ollama.com/docs")
+        self.assertTrue(brain.calls[0][1])
+        self.assertEqual(brain.calls[1][1], [])
         self.assertEqual(terminal.payload["task_status"], "COMPLETED")
         self.assertEqual(terminal.payload["tool_successes"], 2)
 

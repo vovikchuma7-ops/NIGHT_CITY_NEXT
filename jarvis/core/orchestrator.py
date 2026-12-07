@@ -1201,10 +1201,27 @@ class Orchestrator:
             ]
             self._history = messages
             for hop in range(5):
-                reply = await self.brain.chat(messages, tool_schemas=self._tool_schemas())
+                research_ready = (
+                    automatic_fetch_done
+                    and "web_fetch" in successful_tools
+                    and required_tools <= successful_tools
+                )
+                if research_ready:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "The required research tools have completed. Answer only your "
+                            "assignment using the fetched page text and cite its final URL."
+                        ),
+                    })
+                reply = await self.brain.chat(
+                    messages, tool_schemas=[] if research_ready else self._tool_schemas()
+                )
                 part = clean_assistant_text(reply.text or "").strip()
                 if part:
                     collected.append(part)
+                if research_ready:
+                    break
                 if not reply.tool_calls:
                     missing = required_tools - attempted_tools
                     if missing and no_call_retries < 1:
@@ -1287,7 +1304,7 @@ class Orchestrator:
                                         failures += 1
                                     collected.append(
                                         f"TOOL web_fetch | outcome={fetch_outcome.upper()} | "
-                                        f"{fetch_event.text[:1200]}"
+                                        f"{fetch_event.text[:2400]}"
                                     )
                                 yield fetch_event
                         else:
