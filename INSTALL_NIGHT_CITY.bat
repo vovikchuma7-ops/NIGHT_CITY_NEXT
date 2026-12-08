@@ -24,7 +24,34 @@ call "%~dp0setup.bat"
 if errorlevel 1 goto :failed
 
 echo.
-echo [2/4] Installing local Russian voice...
+echo [2/4] Checking FFmpeg and ffprobe for Video Studio...
+where ffmpeg.exe >nul 2>nul
+if errorlevel 1 goto :install_ffmpeg
+where ffprobe.exe >nul 2>nul
+if errorlevel 1 goto :install_ffmpeg
+echo FFmpeg and ffprobe are available.
+goto :voice
+
+:install_ffmpeg
+echo [WARNING] FFmpeg/ffprobe are required for Video Studio but were not found on PATH.
+where winget.exe >nul 2>nul
+if errorlevel 1 (
+  echo Install FFmpeg from https://ffmpeg.org/download.html and add its bin folder to PATH.
+  echo Then reopen the terminal and run this installer again.
+  goto :failed
+)
+choice /C YN /M "Install FFmpeg using Windows Package Manager now"
+if errorlevel 2 goto :failed
+winget install --id Gyan.FFmpeg --exact --source winget --accept-source-agreements --accept-package-agreements
+if errorlevel 1 goto :failed
+echo FFmpeg installation was requested. Close this window, reopen the terminal,
+echo and run INSTALL_NIGHT_CITY.bat again so the updated PATH is loaded.
+pause
+exit /b 0
+
+:voice
+echo.
+echo [3/4] Installing local Russian voice...
 call "%~dp0install-voice.bat"
 if errorlevel 1 goto :failed
 
