@@ -11,13 +11,23 @@ echo It does NOT merge or modify main.
 echo.
 if not exist ".git" (
   echo [ERROR] Git repository metadata was not found in this folder.
-  echo Open this script from the C:\NIGHT_CITY_NEXT project root.
+  echo Open this script from the NIGHT CITY project root.
   pause
   exit /b 1
 )
 
-set "GIT=%LOCALAPPDATA%\GitHubDesktop\app-3.7.1\resources\app\git\cmd\git.exe"
-if not exist "%GIT%" set "GIT=git"
+set "GIT="
+for /f "delims=" %%G in ('where git.exe 2^>nul') do if not defined GIT set "GIT=%%G"
+if not defined GIT (
+  for /f "delims=" %%G in ('powershell -NoProfile -Command "Get-ChildItem $env:LOCALAPPDATA\GitHubDesktop -Filter git.exe -Recurse -ErrorAction SilentlyContinue ^| Sort-Object FullName -Descending ^| Select-Object -First 1 -ExpandProperty FullName"') do if not defined GIT set "GIT=%%G"
+)
+if not defined GIT set "GIT=git.exe"
+"%GIT%" --version >nul 2>nul
+if errorlevel 1 (
+  echo [ERROR] Git was not found in PATH or GitHub Desktop.
+  echo Install Git for Windows or GitHub Desktop, then rerun this updater.
+  goto failed
+)
 
 echo [1/4] Detecting and updating the current repair branch...
 for /f "delims=" %%B in ('"%GIT%" branch --show-current') do set "CURRENT_BRANCH=%%B"

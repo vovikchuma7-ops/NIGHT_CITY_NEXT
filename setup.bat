@@ -32,6 +32,14 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo [py] installing test runner required by UPDATE_AND_VERIFY_NIGHT_CITY.bat...
+python -m pip install pytest
+if errorlevel 1 (
+  echo [ERROR] pytest installation failed. The updater cannot verify this installation without it.
+  pause
+  exit /b 1
+)
+
 echo [browser] installing Playwright Chromium runtime...
 python -m playwright install chromium
 if errorlevel 1 (

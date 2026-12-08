@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+from types import SimpleNamespace
 from urllib.parse import quote
 
+import httpx
+
+from jarvis.plugins import web_tools
+from jarvis.plugins.registry import PluginRegistry
 from jarvis.plugins.web_tools import _is_host_or_subdomain, _unwrap_bing_redirect
 
 
@@ -27,3 +33,40 @@ def test_unwrap_bing_tracking_url_decodes_a1_base64_destination():
 def test_unwrap_bing_redirect_leaves_regular_urls_unchanged():
     target = "https://ollama.com/docs"
     assert _unwrap_bing_redirect(target) == target
+
+
+def test_official_index_search_returns_matching_documentation(monkeypatch):
+    def serve_index(request):
+        assert str(request.url) == "https://docs.ollama.com/llms.txt"
+        return httpx.Response(200, text=(
+            "- [Quickstart](https://docs.ollama.com/quickstart.md)\n"
+            "- [Introduction](https://docs.ollama.com/api/introduction.md)\n"
+            "- [Unofficial API](https://docs.ollama.com.example.org/api/introduction.md)\n"
+        ))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(serve_index))
+    monkeypatch.setattr(web_tools.httpx, "AsyncClient", lambda **kwargs: client)
+
+    assert asyncio.run(web_tools._ollama_docs_index("official Ollama API documentation", 3)) == [
+        {"title": "Introduction", "url": "https://docs.ollama.com/api/introduction", "snippet": ""},
+    ]
+
+
+def test_web_fetch_uses_httpx_supported_encodings(monkeypatch):
+    client_factory = httpx.AsyncClient
+
+    def serve_page(request):
+        return httpx.Response(200, text="<main>Readable documentation</main>")
+
+    def client_with_transport(**kwargs):
+        assert "accept-encoding" not in httpx.Headers(kwargs["headers"])
+        return client_factory(transport=httpx.MockTransport(serve_page), **kwargs)
+
+    registry = PluginRegistry(SimpleNamespace(plugins={}))
+    web_tools.register(registry)
+    monkeypatch.setattr(web_tools.httpx, "AsyncClient", client_with_transport)
+
+    result = asyncio.run(registry.get("web_fetch").invoke({"url": "https://docs.ollama.com/api/introduction"}))
+
+    assert "HTTP_STATUS: 200" in result
+    assert "EXTRACTED_TEXT_BEGIN\nReadable documentation\nEXTRACTED_TEXT_END" in result

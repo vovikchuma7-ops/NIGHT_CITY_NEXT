@@ -68,40 +68,44 @@ def register(registry):
             and re.search(r"docs?|documentation|документац|руководств", query, re.IGNORECASE)
         )
         if ollama_docs_query and not re.search(r"site:ollama\.com", query, re.IGNORECASE):
-            effective_query = f"site:ollama.com/docs {query}"
+            effective_query = f"site:ollama.com {query}"
         # Route news-y queries into a dedicated news kind so the UI can
         # surface them in their own NEWS panel separate from generic web
         # results. Falls back to plain web search if Google News empty.
         is_news = _is_news_query(effective_query)
-        try:
-            items: list[dict] = []
-            if is_news:
+        errors = []
+        items = []
+        if is_news:
+            try:
                 items = await _google_news(effective_query, max_results)
-            if not items:
-                items = await _do_search(provider, effective_query, max_results)
-                if not items and provider == "duckduckgo":
-                    # DDG HTML is frequently throttled or returns an empty page
-                    # to automated clients. Try an independent public HTML index
-                    # before reporting that no results exist.
+            except Exception as exc:
+                errors.append(f"news: {type(exc).__name__}: {exc}")
+        providers = [provider]
+        if provider == "duckduckgo":
+            providers.append("bing")
+        for source in providers:
+            if items:
+                break
+            is_news = False
+            try:
+                if source == "bing" and provider != "bing":
                     items = await _bing_text(effective_query, max_results)
-                is_news = False  # fell back to web — render as search
-            if ollama_docs_query:
-                items = [
-                    item for item in items
-                    if _is_host_or_subdomain(item.get("url", ""), "ollama.com")
-                ]
-                # Search providers sometimes return unrelated lexical matches
-                # even for a site-restricted query. Retry the independent Bing
-                # parser before declaring that no official result was found.
-                if not items and provider == "duckduckgo":
-                    items = [
-                        item for item in await _bing_text(effective_query, max_results)
-                        if _is_host_or_subdomain(item.get("url", ""), "ollama.com")
-                    ]
-        except Exception as e:  # noqa: BLE001
-            return f"web search failed ({provider}): {e}"
+                else:
+                    items = await _do_search(source, effective_query, max_results)
+                if ollama_docs_query:
+                    items = [item for item in items if _is_host_or_subdomain(item.get("url", ""), "ollama.com")]
+            except Exception as exc:
+                items = []
+                errors.append(f"{source}: {type(exc).__name__}: {exc}")
+        if ollama_docs_query and not items:
+            try:
+                items = await _ollama_docs_index(effective_query, max_results)
+            except httpx.HTTPError as exc:
+                errors.append(f"Ollama documentation index: {type(exc).__name__}: {exc}")
         if not items:
-            return f"web search ({provider}): no verified official Ollama documentation results for '{effective_query}'"
+            reason = "no verified official Ollama documentation results" if ollama_docs_query else "no results"
+            details = "; ".join(errors)
+            return f"web search ({provider}): {reason} for '{effective_query}'" + (f" ({details})" if details else "")
         # Plain text fallback (for the model's tool-loop)
         text_lines = [f"Found {len(items)} results for '{effective_query}':"]
         for i, r in enumerate(items, 1):
@@ -288,7 +292,6 @@ def register(registry):
             ),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
             "Sec-Fetch-Dest": "document",
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "none",
@@ -427,6 +430,30 @@ def _favicon(url: str) -> str:
     if not h:
         return ""
     return f"https://www.google.com/s2/favicons?sz=64&domain={quote(h)}"
+
+
+async def _ollama_docs_index(query: str, limit: int) -> list[dict]:
+    """Search the official documentation index when web providers return no matches."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get("https://docs.ollama.com/llms.txt")
+        response.raise_for_status()
+
+    generic = {"ollama", "official", "documentation", "docs", "site", "com"}
+    terms = set(re.findall(r"[^\W_]+", query.casefold())) - generic
+    matches = []
+    for title, url, description in re.findall(
+        r"(?m)^- \[([^\]\n]+)\]\((https://docs\.ollama\.com/[^\s)]+\.md)\)(?:: ([^\n]*))?$",
+        response.text,
+    ):
+        url = url.removesuffix(".md")
+        words = set(re.findall(r"[^\W_]+", f"{title} {url} {description}".casefold()))
+        score = len(terms & words)
+        if terms and not score:
+            continue
+        section = urlparse(url).path.split("/")[1]
+        matches.append(((score, section in terms), {"title": title, "url": url, "snippet": description}))
+    matches.sort(key=lambda match: match[0], reverse=True)
+    return [item for _, item in matches[:max(0, limit)]]
 
 
 def _unwrap_bing_redirect(url: str) -> str:
@@ -661,3 +688,4 @@ def _html_to_text(html_text: str) -> str:
     html_text = re.sub(r"<[^>]+>", " ", html_text)
     html_text = html.unescape(html_text)
     return re.sub(r"\s+\n", "\n", re.sub(r"[ \t]+", " ", html_text)).strip()
+

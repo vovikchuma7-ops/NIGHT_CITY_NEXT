@@ -59,6 +59,11 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     agents = state.agents
     cfg = state.cfg
 
+    # All windows share one orchestrator, model and tool-history buffer.
+    # Initialisation contains no await, so concurrent connections share the lock.
+    if not hasattr(state, "chat_turn_lock"):
+        state.chat_turn_lock = asyncio.Lock()
+
     # Pending confirmation futures keyed by short id.
     pending: dict[str, asyncio.Future] = {}
     # The single in-flight brain task (None if idle).
@@ -100,8 +105,11 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 
     async def run_brain(text: str, attachments: list | None = None) -> None:
         try:
-            async for ev in orchestrator.handle_user_message(text, attachments=attachments):
-                await _emit_event(safe_send, ev, pending)
+            if state.chat_turn_lock.locked():
+                await safe_send({"type": "info", "text": "Запрос в очереди. Выполняется предыдущая задача."})
+            async with state.chat_turn_lock:
+                async for ev in orchestrator.handle_user_message(text, attachments=attachments):
+                    await _emit_event(safe_send, ev, pending)
         except asyncio.CancelledError:
             # Best-effort notify — connection may already be dead. Do NOT
             # re-raise: callers (`await brain_task`) won't expect a
@@ -140,7 +148,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 rid = msg.get("id")
                 fut = pending.pop(rid, None)
                 if fut and not fut.done():
-                    fut.set_result(bool(msg.get("approved")))
+                    fut.set_result(msg.get("approved") is True)
 
             elif mtype == "agent":
                 name = msg.get("name", "")

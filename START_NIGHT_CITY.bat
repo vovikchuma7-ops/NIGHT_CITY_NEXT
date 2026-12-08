@@ -82,13 +82,13 @@ if errorlevel 1 (
     echo Starting backend...
    start "NIGHT CITY - Backend" /D "%ROOT%" "%PYTHON%" -m jarvis.main --host 127.0.0.1 --port %BACKEND_PORT% --no-browser
 ) else (
-    echo Backend is already running.
+    echo Port is occupied. Checking the NIGHT CITY API...
 )
 
 echo.
 echo [3/4] Waiting for backend...
 
-powershell -NoProfile -Command "$ok=$false; for($i=0;$i -lt 60;$i++){ if(Test-NetConnection 127.0.0.1 -Port %BACKEND_PORT% -InformationLevel Quiet -WarningAction SilentlyContinue){$ok=$true;break}; Start-Sleep -Seconds 1 }; if($ok){exit 0}else{exit 1}"
+powershell -NoProfile -Command "$end=(Get-Date).AddSeconds(60); do { try { $h=Invoke-RestMethod '%URL%/api/health' -TimeoutSec 2; if ($h.status -eq 'online' -and $null -ne $h.agents -and $null -ne $h.permission_mode -and $h.model.provider) { exit 0 } } catch {}; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end); exit 1"
 
 if errorlevel 1 (
     echo [ERROR] Backend did not start within 60 seconds.
