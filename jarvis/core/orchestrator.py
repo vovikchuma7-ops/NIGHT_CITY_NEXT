@@ -585,8 +585,27 @@ class Orchestrator:
                 runtime_configuration["agent_tool_access"] = agent_access
             except Exception:  # noqa: BLE001
                 log.exception("could not capture effective agent tool access for CRITIC")
-        context["runtime_configuration"] = runtime_configuration
-        messages = [
+        if context.get("tasks"):
+            # Hybrid reviews need tool output and the actual answer. A full
+            # capability inventory competes with that evidence for context.
+            messages = [
+                {"role": "system", "content": (
+                    "You are CRITIC. Verify the proposed answer against the user request and "
+                    "the tool evidence. Compare numbers to stdout verbatim. Check citations "
+                    "against fetched text and URLs. Do not recalculate or invent output. "
+                    "Return exactly VERDICT: PASS if the answer is supported, or "
+                    "VERDICT: NEEDS_WORK followed by the concrete discrepancy."
+                )},
+                {"role": "user", "content": (
+                    "TOOL EVIDENCE:\n" + _to_str(context["tasks"])[:7500]
+                    + "\n\nUSER REQUEST:\n" + user_text[:2200]
+                    + "\n\nANSWER TO REVIEW:\n" + final_text[:3500]
+                )},
+            ]
+        else:
+            context["runtime_configuration"] = runtime_configuration
+            messages = None
+        messages = messages or [
             {"role": "system", "content": self._critic_agent.system_prompt + "\n\n"
              "You are an independent reviewer, not an executor. You have no tools. "
              "Review the answer against the request and supplied execution evidence. "
