@@ -19,12 +19,12 @@ echo.
 pause
 
 echo.
-echo [1/4] Installing backend and frontend...
+echo [1/5] Installing backend and frontend...
 call "%~dp0setup.bat"
 if errorlevel 1 goto :failed
 
 echo.
-echo [2/4] Checking FFmpeg and ffprobe for Video Studio...
+echo [2/5] Checking FFmpeg and ffprobe for Video Studio...
 where ffmpeg.exe >nul 2>nul
 if errorlevel 1 goto :install_ffmpeg
 where ffprobe.exe >nul 2>nul
@@ -51,12 +51,12 @@ exit /b 0
 
 :voice
 echo.
-echo [3/4] Installing local Russian voice...
+echo [3/5] Installing local Russian voice...
 call "%~dp0install-voice.bat"
 if errorlevel 1 goto :failed
 
 echo.
-echo [3/4] Checking Ollama...
+echo [4/5] Checking Ollama...
 where ollama.exe >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] Ollama is not installed or not on PATH.
@@ -85,7 +85,7 @@ if errorlevel 1 (
 
 :launch
 echo.
-echo [4/4] Starting NIGHT CITY...
+echo [5/5] Starting NIGHT CITY...
 call "%~dp0START_NIGHT_CITY.bat"
 exit /b %ERRORLEVEL%
 
