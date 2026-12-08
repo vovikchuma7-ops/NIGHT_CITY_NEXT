@@ -158,7 +158,8 @@ class HybridOrchestrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_research_auto_fetches_url_returned_by_search_when_model_stops_early(self):
         brain = QueueBrain([
             BrainReply(text="", tool_calls=[
-                ToolCall("web_search", {"query": "official Ollama documentation"}, "", None)
+                ToolCall("web_search", {"query": "official Ollama documentation"}, "", "search-call"),
+                ToolCall("web_fetch", {"results": []}, "", "premature-fetch"),
             ]),
             BrainReply(text="The fetched page contains three verifiable facts.", tool_calls=[
                 ToolCall("web_fetch", {"url": "https://ollama.com/api"}, "", None)

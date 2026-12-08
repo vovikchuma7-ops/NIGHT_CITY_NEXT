@@ -1239,18 +1239,27 @@ class Orchestrator:
                         })
                         continue
                     break
-                tool_calls += len(reply.tool_calls)
-                attempted_tools.update(tc.name for tc in reply.tool_calls)
-                if any(tc.call_id for tc in reply.tool_calls):
+                proposed_calls = reply.tool_calls
+                if (
+                    "web_fetch" in required_tools
+                    and not automatic_fetch_done
+                    and any(tc.name == "web_search" for tc in proposed_calls)
+                ):
+                    # The fetch depends on the search response. A fetch proposed
+                    # in the same model reply cannot use that response yet.
+                    proposed_calls = [tc for tc in proposed_calls if tc.name != "web_fetch"]
+                tool_calls += len(proposed_calls)
+                attempted_tools.update(tc.name for tc in proposed_calls)
+                if any(tc.call_id for tc in proposed_calls):
                     messages.append({
                         "role": "assistant", "content": reply.raw or part,
                         "tool_calls": [{"id": tc.call_id, "type": "function",
                             "function": {"name": tc.name, "arguments": json.dumps(tc.args, ensure_ascii=False)}}
-                            for tc in reply.tool_calls if tc.call_id],
+                            for tc in proposed_calls if tc.call_id],
                     })
                 else:
                     messages.append({"role": "assistant", "content": reply.raw or part})
-                for tc in reply.tool_calls:
+                for tc in proposed_calls:
                     async for ev in self._invoke_tool(tc):
                         if ev.kind == EventKind.TOOL_RESULT:
                             outcome = _specialist_tool_outcome(tc.name, ev)
