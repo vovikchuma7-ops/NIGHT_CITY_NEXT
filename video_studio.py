@@ -9,33 +9,33 @@ import threading
 from pathlib import Path
 
 
-def run(*args):
-    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+def run(*args, cwd=None):
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, cwd=cwd,
                             encoding="utf-8", errors="replace", timeout=3600)
     if result.returncode:
         raise ValueError(result.stderr.strip()[-1800:] or f"{args[0]} failed")
     return result.stdout
 
 
-def probe(path):
+def probe(path, input_options=()):
     path = Path(path).resolve(strict=True)
     data = json.loads(run("ffprobe", "-v", "error", "-show_format", "-show_streams",
-                          "-of", "json", str(path)))
+                          "-of", "json", *input_options, str(path)))
     duration = float(data["format"]["duration"])
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Не удалось определить длительность")
     return duration, {stream["codec_type"] for stream in data["streams"]}
 
 
-def validate(clip):
-    duration, streams = probe(clip["file"])
+def validate(clip, input_options=()):
+    duration, streams = probe(clip["file"], input_options)
     start, end = float(clip["start"]), float(clip["end"])
     if not (0 <= start < end <= duration + 0.001 and streams & {"video", "audio"}):
         raise ValueError(f"Проверьте границы клипа: {clip['file']}")
     return start, end, streams
 
 
-def render(clips, target, progress):
+def render(clips, target, progress, *, input_options=()):
     if not clips or target.exists():
         raise ValueError("Добавьте клипы и выберите новое имя для MP4")
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -43,9 +43,9 @@ def render(clips, target, progress):
         segments = []
         expected = 0
         for index, clip in enumerate(clips):
-            start, end, streams = validate(clip)
             progress(f"Клип {index + 1} из {len(clips)}")
-            source = ["-ss", str(start), "-threads", "2", "-i", str(Path(clip["file"]).resolve())]
+            start, end, streams = validate(clip, input_options)
+            source = ["-ss", str(start), "-threads", "2", *input_options, "-i", str(Path(clip["file"]).resolve())]
             video, audio = "0:v:0", "0:a:0"
             if "video" not in streams:
                 source += ["-f", "lavfi", "-i", "color=black:s=1280x720:r=25"]
@@ -64,10 +64,17 @@ def render(clips, target, progress):
                 filters.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={end-start-fade}:d={fade}"])
             elif effect != "none":
                 raise ValueError("Неизвестный эффект")
+            title = clip.get("title", "")
+            if title:
+                # A fixed relative filename keeps paths and user text out of the filter grammar.
+                (folder / "title.txt").write_text(title, encoding="utf-8")
+                filters.append("drawtext=textfile=title.txt:expansion=none:fontsize=44:"
+                               "fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=10:"
+                               "x=(w-text_w)/2:y=h-text_h-55")
             run("ffmpeg", "-nostdin", "-v", "error", *source, "-map", video, "-map", audio,
                 "-t", str(end-start), "-vf", ",".join(filters),
                 "-filter_threads", "1", "-threads", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-ar", "48000", "-ac", "2", str(segment))
+                "-c:a", "aac", "-ar", "48000", "-ac", "2", str(segment.resolve()), cwd=folder)
             segments.append(f"file '{segment.name}'")
             expected += end-start
         listing = folder / "segments.txt"
@@ -80,6 +87,7 @@ def render(clips, target, progress):
             raise ValueError("Проверка дорожек или длительности не прошла")
         run("ffmpeg", "-nostdin", "-xerror", "-v", "error", "-threads", "2", "-i",
             str(result), "-map", "0:v", "-map", "0:a", "-f", "null", "-")
+        progress("Проверка MP4 завершена")
         if os.name == "nt":
             os.rename(result, target)  # Windows refuses to overwrite an existing destination.
         else:
@@ -105,7 +113,7 @@ def main():
     def draw(index=0):
         listing.delete(0, "end")
         for c in clips:
-            listing.insert("end", f"{Path(c['file']).name}    {c['start']:.2f} – {c['end']:.2f} сек    {c.get('effect', 'none')}")
+            listing.insert("end", f"{Path(c['file']).name}    {c['start']:.2f} – {c['end']:.2f} сек    {c.get('effect', 'none')}    {c.get('title', '')}")
         if clips:
             listing.selection_set(min(index, len(clips)-1))
 
@@ -143,6 +151,14 @@ def main():
             raise ValueError("Точка разреза должна быть внутри клипа")
         clips[i:i+1] = [dict(clip, end=point), dict(clip, start=point)]
         draw(i+1)
+
+    def set_title():
+        i = selected()
+        value = simpledialog.askstring("Титр", "Текст на экране в течение клипа",
+                                       initialvalue=clips[i].get("title", ""))
+        if value is not None:
+            clips[i]["title"] = value
+            draw(i)
 
     def set_effect(value):
         i = selected()
@@ -224,7 +240,7 @@ def main():
         effects.add_command(label=title, command=lambda e=effect: guarded(lambda: set_effect(e)))
     menu.add_cascade(label="Эффект клипа", menu=effects)
     root.configure(menu=menu)
-    for label, fn in [("Добавить",add),("Границы",trim),("Разрез",split),("Выше",move),("Убрать",remove),
+    for label, fn in [("Добавить",add),("Границы",trim),("Разрез",split),("Титр",set_title),("Выше",move),("Убрать",remove),
                       ("Открыть",load),("Сохранить",save),("Экспорт MP4",export)]:
         tk.Button(bar,text=label,command=lambda f=fn:guarded(f)).pack(side="left",padx=2)
     root.mainloop()
