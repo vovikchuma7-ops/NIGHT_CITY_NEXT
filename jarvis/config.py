@@ -210,11 +210,11 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return out
 
 
-def load_config(path: Path | None = None) -> Config:
+def load_config(path: Path | str | None = None) -> Config:
     if DEFAULT_ENV_PATH.exists():
         load_dotenv(DEFAULT_ENV_PATH)
 
-    cfg_path = path or DEFAULT_CONFIG_PATH
+    cfg_path = Path(path) if path else DEFAULT_CONFIG_PATH
     if not cfg_path.exists():
         return Config()
 

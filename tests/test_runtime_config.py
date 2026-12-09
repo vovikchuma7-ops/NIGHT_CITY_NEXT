@@ -31,6 +31,17 @@ def test_web_search_and_browser_tools_are_enabled_for_default_setup():
     assert cfg.plugins["browser_tools"].enabled is True
 
 
+def test_config_accepts_explicit_cli_path(tmp_path):
+    from jarvis.config import load_config
+    from jarvis.main import parse_args
+
+    profile = tmp_path / "model profile.yaml"
+    profile.write_text("model:\n  model: qwen3.5:4b\n", encoding="utf-8")
+
+    args = parse_args(["--config", str(profile)])
+    assert load_config(args.config).model.model == "qwen3.5:4b"
+
+
 def test_enabled_web_plugins_register_their_tools():
     from jarvis.config import load_config
     from jarvis.plugins.registry import PluginRegistry
