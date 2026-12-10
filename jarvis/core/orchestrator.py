@@ -596,7 +596,9 @@ class Orchestrator:
                 {"role": "system", "content": (
                     "You are CRITIC. Verify the proposed answer against the user request and "
                     "the tool evidence. Compare numbers to stdout verbatim. Check citations "
-                    "against fetched text and URLs. Do not recalculate or invent output. "
+                    "against fetched text and URLs. When the user requests clickable citations, "
+                    "check the answer has a Markdown link next to each cited fact. "
+                    "Do not recalculate or invent output. "
                     "Attribute actions to an agent only if the evidence identifies that agent. "
                     "Return exactly VERDICT: PASS if the answer is supported, or "
                     "VERDICT: NEEDS_WORK followed by the concrete discrepancy."
@@ -765,6 +767,18 @@ class Orchestrator:
         if tasks and any(t.get("status") != "COMPLETED" for t in tasks):
             status = "needs_work"
             review = "VERDICT: NEEDS_WORK\nDeterministic gate: at least one delegated task is not COMPLETED.\n" + review[:1800]
+        if tasks and re.search(
+            r"\b(?:clickable (?:source )?(?:citations|links)|кликабельн\w+ ссылк\w+)\b",
+            user_text, re.I,
+        ):
+            prose = re.sub(r"`{3,}[\s\S]*?`{3,}|`[^`\n]*`", "", final_text)
+            if not re.search(r"\[[^\]\n]+\]\(https?://[^\s)]+\)", prose):
+                status = "needs_work"
+                review = (
+                    "VERDICT: NEEDS_WORK\nThe answer has no clickable source citations. "
+                    "Keep the verified facts and append a separate [source](https://...) "
+                    "Markdown link using the verified URL after each fact."
+                )
         return Event(
             EventKind.INFO,
             text=f"CRITIC ({status}): {review}",
@@ -1451,7 +1465,9 @@ class Orchestrator:
         synthesis_messages = [
             {"role": "system", "content": self.cfg.A.persona.strip()
              + "\nYou are the final response composer. Use only supplied evidence. "
-               "Clearly state task statuses. Never claim an unverified action succeeded."},
+               "Clearly state task statuses. Never claim an unverified action succeeded. "
+               "When the user requests clickable citations, put a Markdown link next to "
+               "each cited fact using the actual source URL from the evidence."},
             {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000]
              + "\n\nSPECIALIST STATUSES AND EVIDENCE:\n" + evidence[:9000]
              + "\n\nWrite the final answer."},
