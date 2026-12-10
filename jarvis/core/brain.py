@@ -82,8 +82,8 @@ class LLMBrain:
         parts = [persona.strip()]
         if not self.mc.native_tool_calls:
             parts.append(REACT_INSTRUCTIONS)
-        if tools_doc:
-            parts.append("Available tools:\n" + tools_doc)
+            if tools_doc:
+                parts.append("Available tools:\n" + tools_doc)
         return "\n\n".join(parts)
 
     # ------------------------------------------------------------------

@@ -395,7 +395,9 @@ class Orchestrator:
             return ""
         return plan
 
-    async def _reflect(self, user_text: str, final_text: str) -> str | None:
+    async def _reflect(
+        self, user_text: str, final_text: str, tool_results: list[dict[str, Any]]
+    ) -> str | None:
         """After a planned task finishes, verify completion ONCE. Returns a
         one-line next-action string if work remains, else None. Best-effort."""
         if not self._current_plan:
@@ -406,7 +408,7 @@ class Orchestrator:
                 "content": (
                     "You verify whether an assistant fully completed a task. "
                     "Given the user's request, the plan, and the assistant's "
-                    "final answer, decide if every step was genuinely carried "
+                    "final answer and recorded tool results, decide if every step was genuinely carried "
                     "out. If complete, reply exactly DONE. If not, reply with a "
                     "SINGLE sentence naming the one concrete next tool action "
                     "needed. No other output."
@@ -417,7 +419,8 @@ class Orchestrator:
                 "content": (
                     f"User request:\n{user_text.strip()}\n\n"
                     f"Plan:\n{self._current_plan}\n\n"
-                    f"Final answer given:\n{final_text.strip()}"
+                    f"Final answer given:\n{final_text.strip()}\n\n"
+                    f"Tool results for this turn:\n{_to_str(tool_results)[:7500]}"
                 ),
             },
         ]
@@ -585,19 +588,21 @@ class Orchestrator:
                 runtime_configuration["agent_tool_access"] = agent_access
             except Exception:  # noqa: BLE001
                 log.exception("could not capture effective agent tool access for CRITIC")
-        if context.get("tasks"):
-            # Hybrid reviews need tool output and the actual answer. A full
+        execution_evidence = context.get("tasks") or context.get("tool_results")
+        if execution_evidence:
+            # Reviews of executed tools need the results and the actual answer. A full
             # capability inventory competes with that evidence for context.
             messages = [
                 {"role": "system", "content": (
                     "You are CRITIC. Verify the proposed answer against the user request and "
                     "the tool evidence. Compare numbers to stdout verbatim. Check citations "
                     "against fetched text and URLs. Do not recalculate or invent output. "
+                    "Attribute actions to an agent only if the evidence identifies that agent. "
                     "Return exactly VERDICT: PASS if the answer is supported, or "
                     "VERDICT: NEEDS_WORK followed by the concrete discrepancy."
                 )},
                 {"role": "user", "content": (
-                    "TOOL EVIDENCE:\n" + _to_str(context["tasks"])[:7500]
+                    "TOOL EVIDENCE:\n" + _to_str(execution_evidence)[:7500]
                     + "\n\nUSER REQUEST:\n" + user_text[:2200]
                     + "\n\nANSWER TO REVIEW:\n" + final_text[:3500]
                 )},
@@ -1774,6 +1779,21 @@ class Orchestrator:
         hop = 0
         promise_followups = 0
         reflections = 0
+        tool_results: list[dict[str, Any]] = []
+        tool_schemas = self._tool_schemas()
+        explicitly_named = [
+            schema for schema in tool_schemas
+            if (
+                f"`{schema['name']}`".casefold() in user_text.casefold()
+                or (
+                    "_" in schema["name"]
+                    and re.search(rf"(?<!\w){re.escape(schema['name'])}(?!\w)", user_text, re.I)
+                )
+            )
+        ]
+        if len(explicitly_named) == 1 and getattr(self.cfg.model, "native_tool_calls", False):
+            # Avoid adding every registered schema to a single-tool request.
+            tool_schemas = explicitly_named
         while hop < MAX_TOOL_HOPS:
             hop += 1
             yield Event(EventKind.THINKING, text="thinking...")
@@ -1797,7 +1817,7 @@ class Orchestrator:
             stream_task = asyncio.create_task(
                 self.brain.chat_stream(
                     messages,
-                    tool_schemas=self._tool_schemas(),
+                    tool_schemas=tool_schemas,
                     on_delta=_on_delta,
                 )
             )
@@ -1892,6 +1912,7 @@ class Orchestrator:
                 live_turn_audit = {
                     "response_source": "live LLM inference",
                     "inference_completed": True,
+                    "tool_results": tool_results,
                     "configured_model": str(getattr(getattr(self.cfg, "model", None), "model", "") or ""),
                     "evidence_scope": (
                         "The model produced this response in the current live turn. "
@@ -1921,7 +1942,7 @@ class Orchestrator:
                 # otherwise close the turn. Capped so it can never spin.
                 if self._current_plan and reflections < 1:
                     reflections += 1
-                    next_action = await self._reflect(user_text, assistant_text)
+                    next_action = await self._reflect(user_text, assistant_text, tool_results)
                     if next_action:
                         yield Event(EventKind.INFO, text="verifying plan completion")
                         self._history.append({
@@ -1968,7 +1989,7 @@ class Orchestrator:
                     "I am online, sir, but the local model returned no usable text. "
                     "Give me the order once more and I will re-run it cleanly."
                 )
-                yield await self._emit_critic_review(user_text, fallback)
+                yield await self._emit_critic_review(user_text, fallback, {"tool_results": tool_results})
                 self._history.append({"role": "assistant", "content": fallback})
                 self.memory.append_message("assistant", fallback)
                 yield Event(EventKind.ASSISTANT, text=fallback)
@@ -1977,6 +1998,12 @@ class Orchestrator:
 
             for tc in reply.tool_calls:
                 async for ev in self._invoke_tool(tc):
+                    if ev.kind is EventKind.TOOL_RESULT:
+                        tool_results.append({
+                            "tool": tc.name,
+                            "ok": ev.payload.get("ok") is True,
+                            "result": ev.text[:2500],
+                        })
                     yield ev
 
         yield Event(

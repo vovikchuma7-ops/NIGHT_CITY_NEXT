@@ -39,6 +39,20 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("USER REQUEST", brain.last_messages[-1]["content"])
         self.assertIn("COMPLETED ANSWER", brain.last_messages[-1]["content"])
 
+    async def test_critic_receives_the_streaming_turns_recorded_tool_result(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS"))
+        orch = self.make_orchestrator(brain)
+
+        await orch._critic_review("Render one clip.", "Saved output.mp4.", {
+            "response_source": "live LLM inference",
+            "tool_results": [{"tool": "render_video", "ok": True, "result": "output.mp4"}],
+        })
+
+        evidence = brain.last_messages[-1]["content"].split("TOOL EVIDENCE:", 1)[1]
+        self.assertIn("render_video", evidence)
+        self.assertIn("output.mp4", evidence)
+        self.assertNotIn("runtime_configuration", evidence)
+
     async def test_critic_failure_is_reported_without_losing_original_answer(self):
         brain = FakeBrain(error=RuntimeError("offline"))
         orch = self.make_orchestrator(brain)
