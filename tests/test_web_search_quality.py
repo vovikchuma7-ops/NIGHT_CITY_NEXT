@@ -52,6 +52,25 @@ def test_official_index_search_returns_matching_documentation(monkeypatch):
     ]
 
 
+def test_ollama_docs_search_ignores_download_pages_and_uses_the_index(monkeypatch):
+    async def search(provider, query, limit):
+        assert query == "site:docs.ollama.com Ollama API documentation"
+        return [{"title": "Download Ollama", "url": "https://ollama.com/download/windows"}]
+
+    async def index(query, limit):
+        return [{"title": "API Introduction", "url": "https://docs.ollama.com/api/introduction"}]
+
+    registry = PluginRegistry(SimpleNamespace(plugins={"web_tools": SimpleNamespace(provider="brave")}))
+    web_tools.register(registry)
+    monkeypatch.setattr(web_tools, "_do_search", search)
+    monkeypatch.setattr(web_tools, "_ollama_docs_index", index)
+
+    result = asyncio.run(registry.get("web_search").invoke({"query": "site:ollama.com Ollama API documentation"}))
+
+    assert "https://docs.ollama.com/api/introduction" in result
+    assert "https://ollama.com/download/windows" not in result
+
+
 def test_web_fetch_uses_httpx_supported_encodings(monkeypatch):
     client_factory = httpx.AsyncClient
 

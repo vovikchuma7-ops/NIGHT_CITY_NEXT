@@ -65,10 +65,11 @@ def register(registry):
         effective_query = query
         ollama_docs_query = bool(
             re.search(r"ollama", query, re.IGNORECASE)
-            and re.search(r"docs?|documentation|документац|руководств", query, re.IGNORECASE)
+            and re.search(r"docs?|documentation|api\s+reference|документац|руководств", query, re.IGNORECASE)
         )
-        if ollama_docs_query and not re.search(r"site:ollama\.com", query, re.IGNORECASE):
-            effective_query = f"site:ollama.com {query}"
+        if ollama_docs_query:
+            terms = re.sub(r"(?i)\bsite:(?:docs\.)?ollama\.com\b", "", query).strip()
+            effective_query = f"site:docs.ollama.com {terms}"
         # Route news-y queries into a dedicated news kind so the UI can
         # surface them in their own NEWS panel separate from generic web
         # results. Falls back to plain web search if Google News empty.
@@ -93,7 +94,7 @@ def register(registry):
                 else:
                     items = await _do_search(source, effective_query, max_results)
                 if ollama_docs_query:
-                    items = [item for item in items if _is_host_or_subdomain(item.get("url", ""), "ollama.com")]
+                    items = [item for item in items if _is_host_or_subdomain(item.get("url", ""), "docs.ollama.com")]
             except Exception as exc:
                 items = []
                 errors.append(f"{source}: {type(exc).__name__}: {exc}")
