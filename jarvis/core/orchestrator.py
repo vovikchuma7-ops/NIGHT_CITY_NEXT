@@ -1448,9 +1448,7 @@ class Orchestrator:
              + "\nYou are the final response composer. Use only supplied evidence. "
                "Clearly state task statuses. Never claim an unverified action succeeded."},
             {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000]
-             + "\n\nMANAGER PLAN:\n" + _to_str(plan)
-             + "\n\nTASK AUDIT:\n" + _to_str(records)[:9000]
-             + "\n\nSPECIALIST EVIDENCE:\n" + evidence[:14000]
+             + "\n\nSPECIALIST STATUSES AND EVIDENCE:\n" + evidence[:9000]
              + "\n\nWrite the final answer."},
         ]
         try:
