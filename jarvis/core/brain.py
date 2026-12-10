@@ -142,7 +142,9 @@ class LLMBrain:
             "frequency_penalty": self.mc.frequency_penalty,
             "presence_penalty":  self.mc.presence_penalty,
         }
-        if self.mc.reasoning_effort not in (None, "none", ""):
+        if getattr(self.mc, "disable_thinking", False):
+            payload["reasoning_effort"] = "none"
+        elif self.mc.reasoning_effort not in (None, "none", ""):
             payload["reasoning_effort"] = self.mc.reasoning_effort
         if self.mc.native_tool_calls and tool_schemas:
             payload["tools"] = [
@@ -216,7 +218,9 @@ class LLMBrain:
             "frequency_penalty": self.mc.frequency_penalty,
             "presence_penalty":  self.mc.presence_penalty,
         }
-        if self.mc.reasoning_effort not in (None, "none", ""):
+        if getattr(self.mc, "disable_thinking", False):
+            payload["reasoning_effort"] = "none"
+        elif self.mc.reasoning_effort not in (None, "none", ""):
             payload["reasoning_effort"] = self.mc.reasoning_effort
         if self.mc.native_tool_calls and tool_schemas:
             payload["tools"] = [{"type": "function", "function": s} for s in tool_schemas]

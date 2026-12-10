@@ -28,6 +28,7 @@ class ModelConfig(BaseModel):
     request_timeout_seconds: int = 120
     native_tool_calls: bool = False
     reasoning_effort: str | None = None
+    disable_thinking: bool = False
     # Anti-repetition — light touch. Higher values degrade fluency and can
     # paradoxically push the model into longer loops. Ollama already
     # auto-translates `frequency_penalty` → repeat_penalty internally, so
