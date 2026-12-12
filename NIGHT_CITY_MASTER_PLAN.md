@@ -303,6 +303,10 @@ All of these are historical claims. Re-verify against the latest branch and fina
 6. Update this document with accepted milestone results and remaining work.
 7. Only then prepare the next scoped plan: model/runtime benchmark refresh, reusable skills/agents/MCP/plugins, and remaining Learning Core / Video Studio improvements.
 
+### 14.5 Repository documentation debt — discovered 2026-12-13
+
+The README.md on the inspected `repair/windows-local-acceptance-2026-12` branch still presents the project as **J.A.R.V.I.S.**, describes an Iron-Man HUD/British-butler persona, and contains claims and setup instructions that may not match the user's approved NIGHT CITY direction or current implementation. This is a documentation/product-identity inconsistency to audit and correct in a later scoped task. It was not changed while creating this master plan. Do not treat README claims as verified feature evidence.
+
 ## 15. Milestone ledger
 
 | Milestone | Status | Acceptance evidence / next action |
@@ -355,7 +359,7 @@ NIGHT CITY is not complete merely because it builds or a demo works. Completion 
 
 ## 18. Change log
 
-### 2026-12-13 — Initial master plan created
+### 2026-12-13 — Initial master plan created and repository documentation issue logged
 - Consolidated durable product vision, approved architecture decisions, UI requirements, desktop requirements, Learning Core, model strategy, Video Studio, security rules, historical implementation notes, and active Codex assignment.
 - Explicitly marked historical reports as unverified until re-tested.
 - Set the immediate priority: finish and audit the existing FINAL Codex assignment before adding new expansion tasks.
