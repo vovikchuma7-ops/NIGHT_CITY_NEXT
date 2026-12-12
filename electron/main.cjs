@@ -362,6 +362,15 @@ function createWindow() {
     broadcastMode();
   });
 
+  // A full exit must also be accessible when Windows hides the tray icon.
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.control && input.shift &&
+        !input.alt && !input.meta && input.code === "KeyQ") {
+      event.preventDefault();
+      app.quit();
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
       shell.openExternal(url);
@@ -456,7 +465,10 @@ const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) {
   app.quit();
 } else {
-  app.on("second-instance", () => showWindow());
+  app.on("second-instance", (_event, argv) => {
+    if (argv.includes("--quit")) app.quit();
+    else showWindow();
+  });
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
