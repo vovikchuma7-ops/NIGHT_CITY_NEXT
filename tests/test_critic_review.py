@@ -22,6 +22,15 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wan_clip_length_is_not_generation_time(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        audit = {"tool_results": [{"tool": "generate_wan_video", "ok": True,
+                                  "duration_s": 380.94, "result": '{"seconds": 1.0625}'}]}
+        event = await orch._emit_critic_review("Создай видео", "Видео сгенерировано за 1,0625 секунды.", audit)
+        self.assertEqual(event.payload["status"], "needs_work")
+        event = await orch._emit_critic_review("Создай видео", "Длительность ролика — 1,0625 секунды.", audit)
+        self.assertEqual(event.payload["status"], "pass")
+
     def make_orchestrator(self, brain):
         orch = Orchestrator.__new__(Orchestrator)
         orch.brain = brain

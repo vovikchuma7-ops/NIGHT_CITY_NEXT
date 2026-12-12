@@ -1,0 +1,63 @@
+.nc-shell {
+  display:grid; grid-template-columns:210px minmax(0,1fr); height:100dvh;
+  background:radial-gradient(ellipse at 84% 0,#10324880,transparent 48%),
+    radial-gradient(ellipse at 30% 110%,#441d504f,transparent 50%),#090d19;
+  color:#e3ecfa; font:14px/1.55 "Segoe UI",sans-serif; pointer-events:auto;
+}
+.nc-shell [hidden] {display:none!important}
+.nc-shell nav,.nc-shell aside {display:flex; flex-direction:column; gap:7px; padding:20px 14px; background:#0b1020e8; border-right:1px solid #243047; overflow:auto}
+.nc-shell strong:first-child {font-weight:800}
+.nc-shell nav strong {font-size:20px; letter-spacing:2px; margin:8px 10px 36px}
+.nc-shell em {font-style:normal; color:#63ded6}
+.nc-shell nav small {padding:14px 10px; color:#98b7cf; line-height:2}
+.nc-shell nav button,.nc-shell aside button,.nc-shell .nc-action,.nc-track button,.nc-dev>button {
+  padding:11px 14px; border-radius:8px; text-align:left; color:#b6c4dd; cursor:pointer;
+}
+.nc-shell nav button:hover,.nc-shell aside button:hover {background:#172239}
+.nc-shell button[aria-pressed=true],.nc-shell .nc-action,.nc-track button,.nc-dev>button {
+  background:#183042; color:#80f2e2; box-shadow:inset 0 0 0 1px #285266;
+}
+.nc-shell button:disabled {opacity:.45; cursor:default}
+.nc-shell .nc-classic {margin-top:auto}
+.nc-shell main {display:flex; min-width:0; min-height:0; overflow:auto}
+.nc-dialog {display:flex; flex-direction:column; min-height:0; min-width:0; width:100%; max-width:900px; margin:auto; height:100%; padding:32px 5%; gap:18px}
+.nc-dialog:has(.nc-welcome) {justify-content:center; padding-bottom:12vh}
+.nc-welcome {text-align:center}
+.nc-shell h1 {font-size:clamp(26px,3vw,42px); letter-spacing:-.04em; font-weight:600}
+.nc-shell h2 {font-size:15px; font-weight:600; margin:12px 0; overflow-wrap:anywhere}
+.nc-messages {flex:1; min-height:0}
+.nc-shell .nc-messages>.holo-panel {background:transparent; border:none; box-shadow:none}
+.nc-messages>.holo-panel>div:first-child {display:none}
+.nc-shell .nc-messages .overflow-y-auto {font:15px/1.65 "Segoe UI",sans-serif}
+.nc-input {height:auto; min-height:64px; max-height:45vh; overflow:auto}
+.nc-shell .nc-input>.holo-panel {height:auto; min-height:64px; background:#141e32; border:1px solid #314664; border-radius:16px}
+.nc-dev {display:flex; flex-direction:column; flex:1 0 52%; min-width:0; padding:24px; gap:12px; background:#0d1526}
+.nc-shell header {display:flex; align-items:center; justify-content:space-between; gap:12px}
+.nc-shell p,.nc-shell header span {color:#9fb4cf; overflow-wrap:anywhere; margin:8px 0}
+.nc-dev>textarea,.nc-studio textarea {background:#080e1a; border:1px solid #253551; border-radius:9px; padding:14px; color:#c8e6ff; min-height:110px; resize:vertical}
+.nc-dev>textarea {flex:1; font:14px/1.6 Consolas,monospace}
+.nc-feed {height:25%; min-height:100px}
+.nc-agents {width:100%; overflow:auto; padding:4%}
+.nc-columns,.nc-studio {display:grid; grid-template-columns:minmax(185px,25%) minmax(0,1fr); border:1px solid #263753; border-radius:12px; overflow:hidden}
+.nc-columns {height:60%; margin:25px 0}
+.nc-columns article {padding:22px; overflow:auto; background:#111a2c}
+.nc-columns code {display:inline-block; padding:5px 10px; background:#1c2b42; border-radius:6px; font-size:12px; margin:3px; color:#aacdfa}
+.nc-video {width:100%; padding:20px}
+.nc-studio {height:100%}
+.nc-monitor {display:flex; flex-direction:column; min-height:0; padding:18px; background:#0d1422}
+.nc-monitor video {min-height:0; flex:1; width:100%; background:#04070d}
+.nc-track {padding:16px; background:#141e30}
+.nc-track input {display:block; width:100%; accent-color:#53d3c5; margin:12px 0}
+@media(max-width:850px) {
+  .nc-shell {grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr)}
+  .nc-shell nav {flex-direction:row; padding:6px; align-items:center; white-space:nowrap}
+  .nc-shell nav strong,.nc-shell nav small {display:none}
+  .nc-shell nav button {padding:8px; font-size:12px}
+  .nc-shell main:has(.nc-dev) {flex-direction:column}
+  .nc-shell main:has(.nc-dev) .nc-dialog {height:45%; flex-shrink:0}
+  .nc-dev {min-height:480px}
+  .nc-video {padding:4px}
+  .nc-studio {grid-template-columns:1fr; grid-template-rows:35% 65%}
+  .nc-columns {grid-template-columns:125px minmax(0,1fr)}
+  .nc-columns aside {padding:4px}
+}

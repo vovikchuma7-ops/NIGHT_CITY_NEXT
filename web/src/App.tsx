@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import Atmosphere from "./components/HUD/Atmosphere";
 import BootSequence from "./components/Boot/BootSequence";
 import ChatPanel from "./components/Chat/ChatPanel";
+import Workspaces from "./Workspaces";
 import CommandBar from "./components/Chat/CommandBar";
 import DropZone from "./components/Chat/DropZone";
 import TerminalPanel from "./components/HUD/TerminalPanel";
@@ -200,6 +201,7 @@ export default function App() {
   const hasSwarms = swarms.length > 0;
   const hasPlan = useStore((s) => s.plan != null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [classic, setClassic] = useState(false);
 
   // Helper: which hubs have at least 1 item?
   const has = (kinds: MediaKind[]) => media.some((m) => kinds.includes(m.kind));
@@ -216,6 +218,16 @@ export default function App() {
     );
   }
 
+  if (!classic) {
+    return <>
+      <Workspaces onClassic={() => setClassic(true)} />
+      <ConfirmModal />
+      <DropZone />
+      <Suspense fallback={null}><Lightbox /><ArticleReader /></Suspense>
+      <BootSequence />
+    </>;
+  }
+
   if (viewport.w < 900) {
     return (
       <div className="relative w-screen h-screen overflow-hidden">
@@ -223,6 +235,7 @@ export default function App() {
         <Orb />
         <CornerFrame />
         <TopBar />
+        <button className="fixed bottom-2 left-3 z-50" onClick={() => setClassic(false)}>← NIGHT CITY</button>
         <StatusBar />
 
         <div className="fixed left-4 right-4 top-[76px] z-20 grid h-[136px] grid-cols-[minmax(0,1fr)_minmax(168px,190px)] gap-3 pointer-events-auto">
@@ -258,6 +271,7 @@ export default function App() {
       <Orb />
 
       {/* Fixed HUD chrome — not draggable */}
+      <button className="fixed bottom-2 left-3 z-50" onClick={() => setClassic(false)}>← NIGHT CITY</button>
       <CornerFrame />
       <TopBar />
       <StatusBar />

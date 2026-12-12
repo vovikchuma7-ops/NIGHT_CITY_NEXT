@@ -764,6 +764,28 @@ class Orchestrator:
                 break
 
         tasks = (audit_context or {}).get("tasks", [])
+        for item in (audit_context or {}).get("tool_results", []):
+            if item.get("tool") != "generate_wan_video" or not item.get("ok"):
+                continue
+            try:
+                clip_seconds = float(json.loads(item["result"])["seconds"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            claim = re.search(
+                r"(?:сгенерирован[оаы]?\s+за|генерация заняла|generated in|generation took)"
+                r"\s+(\d+(?:[.,]\d+)?)\s*(?:с(?:екунд\w*)?|s(?:econds?)?)\b",
+                final_text, re.I,
+            )
+            elapsed = item.get("duration_s")
+            if claim and elapsed and elapsed > clip_seconds + 1 and abs(
+                float(claim.group(1).replace(",", ".")) - clip_seconds
+            ) < 0.01:
+                status = "needs_work"
+                review = (
+                    f"VERDICT: NEEDS_WORK\n{clip_seconds} seconds is the clip duration. "
+                    f"The tool ran for {elapsed:.2f} seconds including startup. "
+                    "Keep both file paths and remove the incorrect generation time."
+                )
         if tasks and any(t.get("status") != "COMPLETED" for t in tasks):
             status = "needs_work"
             review = "VERDICT: NEEDS_WORK\nDeterministic gate: at least one delegated task is not COMPLETED.\n" + review[:1800]
@@ -2018,6 +2040,7 @@ class Orchestrator:
                         tool_results.append({
                             "tool": tc.name,
                             "ok": ev.payload.get("ok") is True,
+                            "duration_s": ev.payload.get("duration_s"),
                             "result": ev.text[:2500],
                         })
                     yield ev

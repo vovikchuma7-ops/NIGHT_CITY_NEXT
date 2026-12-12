@@ -74,7 +74,8 @@ async def _comfy_worker(client, runtime: Path, base: str, port: int, log_path: P
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     try:
-        async with asyncio.timeout(240):
+        startup = asyncio.timeout(600)
+        async with startup:
             while True:
                 if process.returncode is not None:
                     raise RuntimeError(f"ComfyUI exited during startup. See {log_path}")
@@ -85,6 +86,10 @@ async def _comfy_worker(client, runtime: Path, base: str, port: int, log_path: P
                 except (httpx.ConnectError, httpx.TimeoutException):
                     await asyncio.sleep(1)
         yield
+    except TimeoutError as exc:
+        if startup.expired():
+            raise RuntimeError(f"ComfyUI startup exceeded 10 minutes. See {log_path}") from exc
+        raise
     finally:
         if process.returncode is None:
             try:
