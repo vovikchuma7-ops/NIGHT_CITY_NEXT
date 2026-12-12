@@ -104,7 +104,10 @@ def register(registry):
     port = int(port)
     base = f"http://127.0.0.1:{port}"
     root = Path(registry.cfg.project_root)
-    runtime = workspace_path(runtime_path, root)
+    # The runtime is configured by the desktop owner, never by tool arguments.
+    runtime = Path(runtime_path)
+    if not runtime.is_absolute():
+        runtime = workspace_path(runtime, root)
     lock = asyncio.Lock()
 
     @tool(name="generate_wan_video", description="Generate one short MP4 from a text prompt using local "

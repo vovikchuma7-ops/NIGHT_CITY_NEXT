@@ -23,7 +23,8 @@ def main():
     (dest / "defaults.yaml").write_bytes(defaults)
     if "--stdlib-only" not in sys.argv:
         subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "--only-binary=:all:",
-                        "--target", str(dest / "Lib/site-packages"), "-r", str(root / "requirements.txt")],
+                        "--target", str(dest / "Lib/site-packages"), "-r", str(root / "requirements.txt"),
+                        "piper-tts==1.8.0", "onnxruntime==1.32.0"],
                        check=True)
 
 

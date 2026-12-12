@@ -70,6 +70,29 @@ async function waitForBackend(timeoutMs = 60000) {
   return false;
 }
 
+function backendEnvironment(workspace) {
+  const env = { ...process.env, NIGHT_CITY_WORKSPACE: workspace, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" };
+  if (!app.isPackaged) return env;
+  const profile = path.join(app.getPath("userData"), "media.json");
+  if (!fs.existsSync(profile)) return env;
+  try {
+    const { ffmpegDir, comfyRoot } = JSON.parse(fs.readFileSync(profile, "utf8"));
+    if (typeof ffmpegDir === "string" && path.isAbsolute(ffmpegDir) &&
+        ["ffmpeg.exe", "ffprobe.exe"].every(name => fs.existsSync(path.join(ffmpegDir, name)))) {
+      const key = Object.keys(env).find(name => name.toUpperCase() === "PATH") || "PATH";
+      env[key] = [ffmpegDir, env[key]].filter(Boolean).join(path.delimiter);
+    }
+    if (typeof comfyRoot === "string" && path.isAbsolute(comfyRoot) &&
+        fs.existsSync(path.join(comfyRoot, "python_embeded", "python.exe")) &&
+        fs.existsSync(path.join(comfyRoot, "ComfyUI", "main.py"))) {
+      env.NIGHT_CITY_WAN_COMFY_ROOT = comfyRoot;
+    }
+  } catch (error) {
+    console.warn("[electron] Cannot read local media profile:", error.message);
+  }
+  return env;
+}
+
 function startBackend() {
   pingBackend().then((alive) => {
     if (alive) {
@@ -93,7 +116,7 @@ function startBackend() {
     backend = spawn(venvPython, ["-m", "jarvis.main", "--port", String(BACKEND_PORT), "--no-browser"], {
       cwd: workspace,
       windowsHide: true,
-      env: { ...process.env, NIGHT_CITY_WORKSPACE: workspace, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
+      env: backendEnvironment(workspace),
       stdio: "inherit",
     });
     backend.on("exit", (code) => {
