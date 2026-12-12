@@ -21,7 +21,7 @@ const http = require("http");
 
 const BACKEND_PORT = process.env.JARVIS_PORT ? parseInt(process.env.JARVIS_PORT, 10) : 7341;
 const BACKEND_URL  = `http://127.0.0.1:${BACKEND_PORT}`;
-const PROJECT_ROOT = path.resolve(__dirname, "..");
+const PROJECT_ROOT = app.isPackaged ? path.join(process.resourcesPath, "runtime") : path.resolve(__dirname, "..");
 const TRAY_ICON_PATH = path.resolve(PROJECT_ROOT, "web", "public", "favicon.png");
 const TRAY_ICON_FALLBACK_SVG = path.resolve(PROJECT_ROOT, "web", "public", "favicon.svg");
 
@@ -43,8 +43,18 @@ let isQuiting = false;
 function pingBackend() {
   return new Promise((resolve) => {
     const req = http.get(`${BACKEND_URL}/api/health`, { timeout: 800 }, (res) => {
-      resolve(res.statusCode === 200);
-      res.resume();
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { body += chunk; });
+      res.on("error", () => resolve(false));
+      res.on("end", () => {
+        try {
+          const health = JSON.parse(body);
+          resolve(res.statusCode === 200 && health.name === "NIGHT CITY" && health.status === "online");
+        } catch {
+          resolve(false);
+        }
+      });
     });
     req.on("error", () => resolve(false));
     req.on("timeout", () => { req.destroy(); resolve(false); });
@@ -66,15 +76,24 @@ function startBackend() {
       console.log("[electron] backend already running, skipping spawn");
       return;
     }
-    const venvPython = process.platform === "win32"
+    const workspace = app.isPackaged ? path.join(app.getPath("userData"), "workspace") : PROJECT_ROOT;
+    if (app.isPackaged) {
+      fs.mkdirSync(workspace, { recursive: true });
+      const config = path.join(workspace, "config.yaml");
+      if (!fs.existsSync(config)) {
+        fs.copyFileSync(path.join(PROJECT_ROOT, "defaults.yaml"), config, fs.constants.COPYFILE_EXCL);
+      }
+    }
+    const venvPython = app.isPackaged ? path.join(PROJECT_ROOT, "python.exe") : process.platform === "win32"
       ? path.join(PROJECT_ROOT, "venv", "Scripts", "python.exe")
       : path.join(PROJECT_ROOT, "venv", "bin", "python");
     console.log("[electron] spawning backend:", venvPython);
     // --no-browser: Electron IS the UI (loads BACKEND_URL in-window). Without
     // this the backend would also pop a separate browser tab on the web app.
     backend = spawn(venvPython, ["-m", "jarvis.main", "--port", String(BACKEND_PORT), "--no-browser"], {
-      cwd: PROJECT_ROOT,
-      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
+      cwd: workspace,
+      windowsHide: true,
+      env: { ...process.env, NIGHT_CITY_WORKSPACE: workspace, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
       stdio: "inherit",
     });
     backend.on("exit", (code) => {
@@ -95,7 +114,7 @@ function pickTrayIcon() {
     const img = nativeImage.createFromPath(TRAY_ICON_PATH);
     if (!img.isEmpty()) return img.resize({ width: 18, height: 18 });
   }
-  if (fs.existsSync(TRAY_ICON_FALLBACK_SVG)) {
+  if (app.isPackaged || fs.existsSync(TRAY_ICON_FALLBACK_SVG)) {
     // Electron can't render SVG directly to a tray icon on Windows; fall
     // back to a tiny solid-cyan PNG generated at runtime if SVG is all
     // that's bundled. Caller still gets a visible tray entry.
@@ -211,7 +230,7 @@ function rebuildTrayMenu() {
     },
     { type: "separator" },
     {
-      label: "Quit JARVIS",
+      label: "Выйти из NIGHT CITY",
       click: () => { isQuiting = true; app.quit(); },
     },
   ]);
@@ -221,7 +240,7 @@ function rebuildTrayMenu() {
 function createTray() {
   try {
     tray = new Tray(pickTrayIcon());
-    tray.setToolTip("J.A.R.V.I.S.");
+    tray.setToolTip("NIGHT CITY");
     tray.on("click", () => toggleVisibility());
     tray.on("double-click", () => showWindow());
     rebuildTrayMenu();
@@ -383,9 +402,9 @@ async function loadApp() {
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(
       `<html><body style="background:#03070f;color:#7dd3fc;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;">
         <div style="text-align:center">
-          <div style="font-size:14px;letter-spacing:0.4em;opacity:0.6">J.A.R.V.I.S.</div>
-          <div style="font-size:22px;margin-top:12px">backend not responding on ${BACKEND_URL}</div>
-          <div style="font-size:12px;margin-top:24px;opacity:0.55">start it manually: run.bat — then reload (Ctrl+R)</div>
+          <div style="font-size:14px;letter-spacing:0.4em;opacity:0.6">NIGHT CITY</div>
+          <div style="font-size:22px;margin-top:12px">Локальный сервер не ответил по адресу ${BACKEND_URL}</div>
+          <div style="font-size:14px;margin-top:24px">Закройте приложение через значок в трее и повторите запуск.</div>
         </div>
       </body></html>`
     )}`);

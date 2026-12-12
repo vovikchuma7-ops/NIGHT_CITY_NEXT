@@ -1,11 +1,12 @@
 {
   "name": "night-city-app",
   "version": "0.2.0",
-  "description": "JARVIS standalone desktop shell",
+  "description": "NIGHT CITY local desktop assistant",
   "main": "main.cjs",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "prebuild": "py -3.11 prepare-runtime.py && npm --prefix ../web run build",
     "build": "electron-builder"
   },
   "devDependencies": {
@@ -20,17 +21,32 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json"
     ],
     "extraResources": [
       {
         "from": "../web/dist",
-        "to": "web"
+        "to": "runtime/web/dist"
+      },
+      {
+        "from": "build/runtime",
+        "to": "runtime",
+        "filter": ["**/*", "!**/__pycache__/**", "!**/*.pyc"]
+      },
+      {
+        "from": "../jarvis",
+        "to": "runtime/jarvis",
+        "filter": ["**/*.py"]
+      },
+      {
+        "from": "../video_studio.py",
+        "to": "runtime/video_studio.py"
       }
     ],
     "win": {
       "target": "nsis",
-      "icon": "../web/public/favicon.svg"
+      "signAndEditExecutable": false
     }
   }
 }
