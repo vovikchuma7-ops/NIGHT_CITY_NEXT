@@ -39,6 +39,29 @@ The configured default `qwen3:4b` is a text model. Screenshot capture and OCR to
 
 The heavy image/3D generation dependency stack is isolated in `requirements-media.txt` and installed only by the explicit `install-media.bat` script. It may download several additional gigabytes and consume substantial RAM/VRAM. Installing these Python packages alone does not download the FLUX/TRELLIS model weights.
 
+## Local Wan video and Video Studio
+
+Video generation is optional. Install portable ComfyUI inside the workspace with the
+Wan 2.1 T2V 1.3B diffusion model, the UMT5 XXL text encoder and the Wan 2.1 VAE
+used by NIGHT CITY. ComfyUI 0.47.0 with the built-in nodes is the target for this
+workflow. Keep FFmpeg and ffprobe on PATH.
+
+Set `$env:NIGHT_CITY_WAN_COMFY_ROOT = "data/models/comfyui-portable-v0.47.0/ComfyUI_windows_portable"`
+in the PowerShell session that launches the NIGHT CITY backend. This registers
+`generate_wan_video` only for that backend. NIGHT CITY starts a dedicated
+ComfyUI process on loopback for each approved job and ends it after retrieving
+the file. Its default port is 8191 and can be changed with
+`NIGHT_CITY_WAN_COMFY_PORT`. With local Ollama, NIGHT CITY unloads the
+configured chat model before generation. Schedule video work separately from
+other GPU jobs on this machine.
+
+Ask the main chat to call `generate_wan_video` with a scene description and
+review the tool confirmation. The workflow exports a 17-frame, 256 × 256 MP4
+and an editable `video-studio.json` under a unique `data/outputs/video` folder.
+Use **Открыть** in Video Studio and select that JSON file, or pass it as the
+optional argument to `video_studio.py`. Keep the MP4 at the path recorded in the
+project file.
+
 ## Safety and data
 
 - Keep `permissions.mode: confirm` unless there is a specific reason to change it.

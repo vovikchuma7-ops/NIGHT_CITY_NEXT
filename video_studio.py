@@ -95,7 +95,7 @@ def render(clips, target, progress, *, input_options=()):
         return duration
 
 
-def main():
+def main(project_path=None):
     import tkinter as tk
     from tkinter import filedialog as fd, messagebox, simpledialog
     root = tk.Tk()
@@ -186,8 +186,9 @@ def main():
             Path(out.name).replace(target)
             status.set("Проект сохранён")
 
-    def load():
-        path = fd.askopenfilename(filetypes=[("Проект", "*.json")])
+    def load(path=None):
+        if path is None:
+            path = fd.askopenfilename(filetypes=[("Проект", "*.json")])
         if path:
             obj=json.loads(Path(path).read_text(encoding="utf-8"))
             if obj.get("version")!=1 or not isinstance(obj.get("clips"), list):
@@ -243,8 +244,14 @@ def main():
     for label, fn in [("Добавить",add),("Границы",trim),("Разрез",split),("Титр",set_title),("Выше",move),("Убрать",remove),
                       ("Открыть",load),("Сохранить",save),("Экспорт MP4",export)]:
         tk.Button(bar,text=label,command=lambda f=fn:guarded(f)).pack(side="left",padx=2)
+    if project_path is not None:
+        load(project_path)
     root.mainloop()
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="NIGHT CITY Video Studio")
+    parser.add_argument("project", nargs="?", help="Open a Video Studio project")
+    main(parser.parse_args().project)
