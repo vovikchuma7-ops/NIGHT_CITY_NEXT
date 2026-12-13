@@ -173,6 +173,8 @@ def test_local_stt_filter_drops_common_russian_whisper_outros():
 
 def test_vision_capability_detection_is_conservative():
     assert model_supports_vision("qwen3-vl:4b") is True
+    assert model_supports_vision(" Qwen3.5:4B ") is True
+    assert model_supports_vision("qwen3.5:4b-text-only") is False
     assert model_supports_vision("llava:7b") is True
     assert model_supports_vision("qwen3:4b") is False
     assert model_supports_vision("unknown-local-model") is False

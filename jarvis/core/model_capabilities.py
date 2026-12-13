@@ -22,4 +22,7 @@ def model_supports_vision(model_name: str | None) -> bool:
     normalized = (model_name or "").strip().lower()
     if not normalized:
         return False
+    # Only allow known multimodal tags, not similarly named text-only builds.
+    if normalized == "qwen3.5:4b":
+        return True
     return any(marker in normalized for marker in _VISION_MODEL_MARKERS)
