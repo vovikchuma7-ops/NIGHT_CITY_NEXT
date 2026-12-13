@@ -48,6 +48,16 @@ class BrainReply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     raw: str = ""                   # untouched assistant message
     finish_reason: str | None = None
+    error: str | None = None
+
+
+def _http_failure(status: int, body: str) -> BrainReply:
+    overflow = status in (400, 413) and re.search(
+        r"context_length_exceeded|prompt is longer than the context|"
+        r"exceeds the available context|maximum context length", body, re.I
+    )
+    return BrainReply(text=f"[brain error] HTTP {status}: {body}", raw=body,
+                      error="context" if overflow else "http")
 
 
 REACT_INSTRUCTIONS = """\
@@ -157,10 +167,10 @@ class LLMBrain:
         except httpx.HTTPStatusError as e:
             body = e.response.text[:500] if e.response else ""
             log.error("LLM HTTP %s: %s — %s", e.response.status_code, e, body)
-            return BrainReply(text=f"[brain error] HTTP {e.response.status_code}: {body}", raw=str(e))
+            return _http_failure(e.response.status_code, body)
         except httpx.HTTPError as e:
             log.error("LLM HTTP error: %s", e)
-            return BrainReply(text=f"[brain error] {e}", raw=str(e))
+            return BrainReply(text=f"[brain error] {e}", raw=str(e), error="transport")
 
         data = resp.json()
         choice = (data.get("choices") or [{}])[0]
@@ -236,7 +246,7 @@ class LLMBrain:
                 if resp.status_code >= 400:
                     body = (await resp.aread()).decode("utf-8", "replace")[:500]
                     log.error("LLM stream HTTP %s: %s", resp.status_code, body)
-                    return BrainReply(text=f"[brain error] HTTP {resp.status_code}: {body}", raw=body)
+                    return _http_failure(resp.status_code, body)
                 async for line in resp.aiter_lines():
                     if not line:
                         continue
@@ -284,7 +294,7 @@ class LLMBrain:
                             slot["args"] += fn["arguments"]
         except httpx.HTTPError as e:
             log.error("LLM stream HTTP error: %s", e)
-            return BrainReply(text=f"[brain error] {e}", raw=str(e))
+            return BrainReply(text=f"[brain error] {e}", raw=str(e), error="transport")
 
         if loop_truncated and on_delta:
             # Tell the consumer we cut. Optional — the UI already has the text.
@@ -364,7 +374,7 @@ class LLMBrain:
             resp.raise_for_status()
         except httpx.HTTPError as e:
             log.error("Anthropic HTTP error: %s", e)
-            return BrainReply(text=f"[brain error] {e}", raw=str(e))
+            return BrainReply(text=f"[brain error] {e}", raw=str(e), error="transport")
 
         data = resp.json()
         text_parts: list[str] = []

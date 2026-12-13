@@ -1,8 +1,10 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 from jarvis.agents.critic import CriticAgent
-from jarvis.core.brain import BrainReply
+from jarvis.core.brain import BrainReply, _http_failure
+from jarvis.core.events import EventKind
 from jarvis.core.orchestrator import Orchestrator
 
 
@@ -22,6 +24,101 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_context_retry_keeps_image_and_history_and_stops_after_second_rejection(self):
+        rejection = _http_failure(400, "prompt is longer than the context length")
+        brain = SimpleNamespace(chat_stream=AsyncMock(return_value=rejection),
+                                chat=AsyncMock(return_value=rejection))
+        orch = self.make_orchestrator(brain)
+        orch._history = [{"role": "assistant", "content": "Earlier message"}]
+        orch.agents = None
+        orch.cfg = SimpleNamespace(model=SimpleNamespace(model="qwen3.5:4b", native_tool_calls=True))
+        orch.memory = Mock()
+        orch._auto_remember = AsyncMock()
+        orch._maybe_compact_history = AsyncMock(return_value=False)
+        orch._maybe_plan = AsyncMock(return_value="")
+        orch._recall_for = AsyncMock(return_value=[])
+        orch._system_prompt = lambda: "System"
+        orch._tool_schemas = lambda: [{"name": "web_fetch"}, {"name": "web_search"}]
+        images = [{"type": "image", "data_url": "data:image/png;base64,AA=="}]
+        with patch("jarvis.core.orchestrator.core_reply", return_value=None):
+            events = [e async for e in orch.handle_user_message("Describe this postcard", images)]
+        brain.chat_stream.assert_awaited_once()
+        brain.chat.assert_awaited_once()
+        self.assertEqual(brain.chat.await_args.kwargs["tool_schemas"], [])
+        messages = brain.chat.await_args.args[0]
+        self.assertEqual(messages[-1]["attachments"], images)
+        self.assertEqual(messages[1]["content"], "Earlier message")
+        self.assertEqual([e.kind for e in events[-2:]], [EventKind.ERROR, EventKind.DONE])
+        self.assertTrue(all(e.payload.get("agent") != "critic" for e in events))
+
+    async def test_critic_refuses_contradictory_verdict_and_unfetched_citations(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        audit = {"tasks": [{"status": "COMPLETED"}], "tool_results": [
+            {"tool": "web_fetch", "ok": True, "result": "FINAL_URL: https://example.org/a\n"}]}
+        for text, status in (
+            ("**VERDICT: NEEDS_WORK**\n[Source](https://example.org/a)", "needs_work"),
+            ("[Source](https://example.org/b)", "needs_work"),
+            ("[Source](https://example.org/a#start)", "pass"),
+        ):
+            ev = await orch._emit_critic_review("Give clickable citations", text, audit)
+            self.assertEqual(ev.payload["status"], status)
+        self.assertIn("FINAL_URL", orch.brain.last_messages[-1]["content"])
+
+    async def test_prediction_requires_actual_python_stdout(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        request = "Python: точный вывод print(17)"
+        result = {"tool": "run_python", "ok": True, "result": "returncode: 0\n--- stdout ---\n17\n"}
+        for evidence, answer, status in (
+            ([], "17", "unclear"), ([dict(result, ok=False)], "17", "unclear"),
+            ([result], "117", "needs_work"), ([result], "17", "pass"),
+        ):
+            ev = await orch._emit_critic_review(request, answer, {"tool_results": evidence})
+            self.assertEqual(ev.payload["status"], status)
+        ev = await orch._emit_critic_review("Explain stdout", "A stream.")
+        self.assertEqual(ev.payload["status"], "pass")
+
+    async def test_labelled_plan_dependencies(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        task = ("Укажи шаги в порядке выполнения. T — тест, S — сборка, D — доставка. "
+                "Тест после сборки, доставка после теста.")
+        for answer, status in (("T S D", "needs_work"), ("S D T", "needs_work"),
+                               ("S S D", "needs_work"), ("S T D", "pass")):
+            ev = await orch._emit_critic_review(task, answer)
+            self.assertEqual(ev.payload["status"], status)
+        ev = await orch._emit_critic_review(task + " Буквы через пробел.", "T S D")
+        self.assertEqual(ev.payload["ordered_steps"], "S T D")
+        for constraints in ("S before D", "S before D, D before S"):
+            ev = await orch._emit_critic_review(
+                f"Order space-separated labels. S: start, D: delivery, T: test. {constraints}.",
+                "D S T",
+            )
+            self.assertNotIn("ordered_steps", ev.payload)
+
+    async def test_vision_review_checks_actual_image_instead_of_tool_catalog(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS"))
+        orch = self.make_orchestrator(brain)
+        images = [{"type": "image", "data_url": "data:image/png;base64,AA=="}]
+        await orch._critic_review("read this", "text", {"image_attachments_data": images})
+        user = brain.last_messages[-1]
+        self.assertEqual(user["attachments"], images)
+        self.assertNotIn("runtime_configuration", user["content"])
+        self.assertNotIn("base64", user["content"])
+
+    async def test_truncated_review_cannot_pass(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS", finish_reason="length")))
+        ev = await orch._emit_critic_review("test", "answer")
+        self.assertEqual(ev.payload["status"], "unavailable")
+
+    async def test_revision_preserves_images_and_does_not_replace_answer_with_error(self):
+        brain = FakeBrain(_http_failure(400, "the prompt is longer than the context length"))
+        self.assertEqual(brain.reply.error, "context")
+        self.assertEqual(_http_failure(400, "invalid model").error, "http")
+        orch = self.make_orchestrator(brain)
+        images = [{"type": "image", "data_url": "data:image/png;base64,AA=="}]
+        answer = await orch._revise_after_critic("read this", "first", "check", images=images)
+        self.assertEqual(answer, "first")
+        self.assertEqual(brain.last_messages[-1]["attachments"], images)
+
     async def test_wan_clip_length_is_not_generation_time(self):
         orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
         audit = {"tool_results": [{"tool": "generate_wan_video", "ok": True,
