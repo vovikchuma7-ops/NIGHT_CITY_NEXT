@@ -2,6 +2,27 @@
 import re
 
 
+def reviewed_answer(answer: str, status: str) -> str:
+    """Show the real reviewer status once, preserving prose and code examples."""
+    lines = []
+    fence = None
+    for line in answer.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("\x60\x60\x60", "~~~")):
+            if fence is None:
+                fence = stripped[:3]
+            elif stripped.startswith(fence):
+                fence = None
+        label = stripped.strip("# *>-").replace("**", "").strip()
+        if not fence and re.fullmatch(
+            r"(?:(?:вердикт|verdict)\s*:\s*){1,2}(?:PASS|NEEDS_WORK|UNCLEAR|UNAVAILABLE)?",
+            label, re.I,
+        ):
+            continue
+        lines.append(line)
+    return f"VERDICT: {status.upper()}\n\n" + "\n".join(lines).strip()
+
+
 def citations(answer: str, results: list[dict]) -> tuple[list[str], set[str]]:
     prose = re.sub(r"~{3,}[\s\S]*?~{3,}|\x60{3,}[\s\S]*?\x60{3,}|\x60[^\x60\n]*\x60", "", answer)
     links = re.findall(r"(?<!!)\[[^\]\n]+\]\((https?://[^\s)]+)\)", prose)

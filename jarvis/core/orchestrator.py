@@ -38,7 +38,7 @@ from .permissions import (
     PermissionRequest,
 )
 from .responses import core_reply
-from .review_checks import citations, order_issue, stdout_issue
+from .review_checks import citations, order_issue, reviewed_answer, stdout_issue
 from .style import clean_assistant_text, is_malformed_reply
 
 MEDIA_PREFIX = "__JARVIS_MEDIA__"
@@ -1617,13 +1617,7 @@ class Orchestrator:
                 log.exception("hybrid final response revision failed")
 
         if not incomplete_records and re.search(r"\b(?:critic|verdict|вердикт|критик)\b", user_text, re.I):
-            # The composer cannot issue its own grade.
-            final_text = re.sub(
-                r"(?im)^\s*[^\n]{0,30}\bVERDICT\s*:\s*(?:PASS|NEEDS_WORK)\b[^\n]*$",
-                "", final_text,
-            ).strip()
-            verdict = str(critic_event.payload.get("status", "unavailable")).upper()
-            final_text = f"VERDICT: {verdict}\n\n{final_text}"
+            final_text = reviewed_answer(final_text, critic_event.payload.get("status", "unavailable"))
         self._history.append({"role": "assistant", "content": final_text})
         self.memory.append_message("assistant", final_text)
         yield Event(EventKind.ASSISTANT, text=final_text)
