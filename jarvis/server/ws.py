@@ -80,9 +80,11 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 # connection dying — swallow; outer loop will tear down.
                 pass
 
+    routing = getattr(getattr(cfg, "routing", None), "enabled", False)
+    engine = "Local Model Router" if routing else f"{cfg.model.provider}/{cfg.model.model}"
     await safe_send({
         "type": "info",
-        "text": f"{cfg.A.name} online — {cfg.model.provider}/{cfg.model.model}",
+        "text": f"{cfg.A.name} online — {engine}",
     })
 
     async def cancel_running(reason: str = "superseded") -> None:
@@ -269,12 +271,13 @@ async def _handle_command(send, line: str, orchestrator, memory, agents, cfg, ca
             except Exception as e:  # noqa: BLE001
                 await send({"type": "error", "text": f"image model selection failed: {e}"})
     elif cmd == "protocols":
+        routing = getattr(getattr(cfg, "routing", None), "enabled", False)
+        engine = "Local Model Router" if routing else f"{cfg.model.provider}/{cfg.model.model}"
         text = (
-            "**JARVIS protocols**\n"
-            "- Persona: concise British systems assistant; calm, dry, protective.\n"
-            f"- Model: `{cfg.model.provider}/{cfg.model.model}`.\n"
+            f"**{cfg.A.name} protocols**\n"
+            f"- Model: `{engine}`.\n"
             f"- Tools: `{len(orchestrator.registry.all_tools())}` active under `{cfg.permissions.mode}` permissions.\n"
-            "- Voice: prefers British male voices, especially Ryan/George/Daniel-class voices.\n"
+            f"- Voice provider: `{cfg.voice.provider}`.\n"
             "- Safety: asks before destructive operations and refuses reckless commands."
         )
         await send({"type": "assistant", "text": text})

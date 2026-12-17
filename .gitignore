@@ -7,6 +7,7 @@ __pycache__/
 .env
 .claude/settings.local.json
 data/memory.db
+data/studio/
 data/memory.db-*
 data/logs/
 data/backups/

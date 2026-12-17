@@ -66,6 +66,7 @@ export interface Health {
   status: string;
   name: string;
   model: { provider: string; model: string; endpoint: string; configured: boolean };
+  routing?: { active: string | null; engine: string | null; context: number | null } | null;
   image_model?: string;
   plugins: string[];
   tools: number;

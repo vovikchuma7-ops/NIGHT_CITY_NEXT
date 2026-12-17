@@ -28,9 +28,14 @@ def citations(answer: str, results: list[dict]) -> tuple[list[str], set[str]]:
     links = re.findall(r"(?<!!)\[[^\]\n]+\]\((https?://[^\s)]+)\)", prose)
     urls = set()
     for item in results:
-        if item.get("tool") == "web_fetch" and item.get("ok"):
-            header = str(item.get("result", "")).partition("EXTRACTED_TEXT_BEGIN")[0]
-            urls.update(re.findall(r"(?m)^(?:REQUESTED|FINAL)_URL: (https?://\S+)", header))
+        if item.get("tool") == "web_fetch" and item.get("ok") is True:
+            header, marker, body = str(item.get("result", "")).partition("\nEXTRACTED_TEXT_BEGIN\n")
+            if (not marker or not body.partition("EXTRACTED_TEXT_END")[0].strip()
+                    or not header.startswith("WEB_FETCH_EVIDENCE\n") or "FETCH_ERROR:" in header
+                    or not re.search(r"(?m)^HTTP_STATUS: 2\d\d\s*$", header)):
+                continue
+            urls.update(url.split("#", 1)[0] for url in re.findall(
+                r"(?m)^(?:REQUESTED|FINAL)_URL: (https?://\S+)", header))
     return links, urls
 
 

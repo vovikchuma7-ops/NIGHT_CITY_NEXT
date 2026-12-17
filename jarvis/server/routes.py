@@ -18,9 +18,10 @@ from urllib.parse import urlparse
 
 import httpx
 import psutil
-from fastapi import APIRouter, Form, Query, Request, UploadFile, File
+from fastapi import APIRouter, Form, HTTPException, Query, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
+from ..core.timeline import Edit, StaleEdit
 
 router = APIRouter()
 _stt_log = logging.getLogger("jarvis.stt")
@@ -430,10 +431,12 @@ def _model_configuration_status(cfg) -> dict:
 @router.get("/health")
 async def health(request: Request):
     cfg, orch, registry, memory, agents = _services(request)
+    brain = getattr(orch, "brain", None)
     return {
         "status": "online",
         "name": cfg.A.name,
         "model": _model_configuration_status(cfg),
+        "routing": brain.routing_status() if hasattr(type(brain), "routing_status") else None,
         "image_model": getattr(getattr(cfg, "image_model", None), "selected", "flux2-klein"),
         "plugins": [p.name for p in registry.plugins()],
         "tools": len(registry.all_tools()),
@@ -576,6 +579,44 @@ def _read_gpu() -> dict:
         return {"available": False}
 
 
+def _studio(request: Request):
+    # This API exposes editor state only to the built-in UI.
+    origin = request.headers.get("origin")
+    if origin and origin != str(request.base_url).rstrip("/"):
+        raise HTTPException(403, "Откройте Video Studio в NIGHT CITY")
+    studio = request.app.state.registry.services.get("timeline")
+    if studio is None:
+        raise HTTPException(503, "Модуль Video Studio выключен")
+    return studio
+
+
+@router.get("/studio/timeline")
+async def read_timeline(request: Request):
+    return await asyncio.to_thread(_studio(request).state)
+
+
+@router.post("/studio/timeline")
+async def update_timeline(request: Request, edit: Edit):
+    try:
+        return await asyncio.to_thread(_studio(request).state, edit)
+    except StaleEdit as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/studio/media")
+async def studio_media(request: Request, file: str):
+    from fastapi.responses import FileResponse
+    try:
+        path = _studio(request).media(file)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(404, "Исходник недоступен") from exc
+    if path.suffix.lower() not in {".mp4", ".mov", ".mkv", ".webm", ".mp3", ".wav", ".ogg", ".flac"}:
+        raise HTTPException(415, "Нет предпросмотра для этого формата")
+    return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
+
+
 @router.post("/upload")
 async def upload_file(request: Request, file: UploadFile = File(...)):
     """Drag-drop upload sink. Saves under data/uploads/<uuid-name> and returns
@@ -588,13 +629,19 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", file.filename or "blob")
     uid = uuid.uuid4().hex[:8]
     out_path = up_dir / f"{uid}-{safe_name}"
-    data = await file.read()
-    if not data:
+    # Audio and video imports must not duplicate the entire upload in RAM.
+    image = bool(file.content_type and file.content_type.startswith("image/"))
+    chunk = await file.read(1024 * 1024)
+    if not chunk:
         return JSONResponse({"error": "empty file"}, status_code=400)
-    out_path.write_bytes(data)
+    with out_path.open("xb") as output:
+        while chunk:
+            await asyncio.to_thread(output.write, chunk)
+            chunk = await file.read(1024 * 1024)
     # Build a data_url for images so the frontend can preview inline.
     data_url = None
-    if file.content_type and file.content_type.startswith("image/"):
+    if image:
+        data = await asyncio.to_thread(out_path.read_bytes)
         b64 = base64.b64encode(data).decode("ascii")
         data_url = f"data:{file.content_type};base64,{b64}"
     return {
@@ -602,7 +649,7 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
         "name": file.filename,
         "url": f"/api/files/uploads/{out_path.name}",
         "data_url": data_url,
-        "size": len(data),
+        "size": out_path.stat().st_size,
         "mime": file.content_type,
     }
 

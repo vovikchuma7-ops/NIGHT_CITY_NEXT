@@ -48,6 +48,12 @@
 .nc-monitor video {min-height:0; flex:1; width:100%; background:#04070d}
 .nc-track {padding:16px; background:#141e30}
 .nc-track input {display:block; width:100%; accent-color:#53d3c5; margin:12px 0}
+.nc-edits {display:flex; flex-wrap:wrap; gap:6px; border:none; padding:10px 0 0}
+.nc-edits select,.nc-edits input {color:#c8e6ff; background:#080e1a; border:1px solid #314669; border-radius:7px; padding:6px}
+.nc-edits input {margin:0; width:150px; flex:1}
+.nc-studio aside button {overflow-wrap:anywhere}
+.nc-studio .nc-monitor {overflow:auto}
+.nc-monitor video {min-height:130px}
 @media(max-width:850px) {
   .nc-shell {grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr)}
   .nc-shell nav {flex-direction:row; padding:6px; align-items:center; white-space:nowrap}

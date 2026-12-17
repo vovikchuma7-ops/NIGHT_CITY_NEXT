@@ -54,7 +54,8 @@ def register(registry):
         _cv_ok = False
 
     from ..core.model_capabilities import model_supports_vision
-    _vision_model_ok = model_supports_vision(getattr(cfg.model, "model", ""))
+    _vision_model_ok = getattr(registry.services.get("brain"), "supports_vision",
+                               model_supports_vision(getattr(cfg.model, "model", "")))
 
     if (_mss_ok):
         @tool(

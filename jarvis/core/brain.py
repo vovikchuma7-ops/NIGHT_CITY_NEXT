@@ -79,10 +79,10 @@ from the user. Keep replies short and concrete.
 
 
 class LLMBrain:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, *, trust_env: bool = True):
         self.cfg = cfg
         self.mc = cfg.model
-        self._client = httpx.AsyncClient(timeout=self.mc.request_timeout_seconds)
+        self._client = httpx.AsyncClient(timeout=self.mc.request_timeout_seconds, trust_env=trust_env)
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -131,6 +131,8 @@ class LLMBrain:
         self,
         messages: list[dict[str, str]],
         tool_schemas: list[dict],
+        *,
+        response_schema: dict | None = None,
     ) -> BrainReply:
         url = self.mc.endpoint.rstrip("/") + "/chat/completions"
         headers = {"Content-Type": "application/json"}
@@ -152,6 +154,11 @@ class LLMBrain:
             "frequency_penalty": self.mc.frequency_penalty,
             "presence_penalty":  self.mc.presence_penalty,
         }
+        if response_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "manager_plan", "strict": True, "schema": response_schema},
+            }
         if getattr(self.mc, "disable_thinking", False):
             payload["reasoning_effort"] = "none"
         elif self.mc.reasoning_effort not in (None, "none", ""):

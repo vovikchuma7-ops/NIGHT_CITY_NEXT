@@ -46,6 +46,29 @@ class ModelConfig(BaseModel):
         return os.environ.get(self.api_key_env, "")
 
 
+class LocalProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$")
+    gguf: str | None = None  # omitted for models already installed in Ollama
+    projector: str | None = None
+    template: str | None = None
+    context: int = Field(8192, ge=2048, le=16384)
+    ram_mib: int = Field(3072, ge=1024)
+    vram_mib: int = Field(ge=1024)
+    roles: list[str] = Field(default_factory=lambda: ["chat"])
+    tools: bool = True
+    vision: bool = False
+
+
+class RoutingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    server: str = "data/models/local-gguf/b13368/llama-server.exe"
+    port: int = Field(9931, ge=1024, le=65535)
+    reserve_ram_mib: int = Field(3000, ge=1024)
+    profiles: list[LocalProfile] = Field(default_factory=list)
+
+
 class ImageModelConfig(BaseModel):
     selected: str = "flux2-klein"
 
@@ -180,6 +203,7 @@ class Config(BaseModel):
 
     A: AssistantConfig = Field(default_factory=AssistantConfig)
     model: ModelConfig = Field(default_factory=ModelConfig)
+    routing: RoutingConfig = Field(default_factory=RoutingConfig)
     image_model: ImageModelConfig = Field(default_factory=ImageModelConfig)
     permissions: PermissionsConfig = Field(default_factory=PermissionsConfig)
     ui: UIConfig = Field(default_factory=UIConfig)

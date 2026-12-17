@@ -62,15 +62,31 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_critic_refuses_contradictory_verdict_and_unfetched_citations(self):
         orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
         audit = {"tasks": [{"status": "COMPLETED"}], "tool_results": [
-            {"tool": "web_fetch", "ok": True, "result": "FINAL_URL: https://example.org/a\n"}]}
+            {"tool": "web_fetch", "ok": True, "result": "WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\n"
+             "FINAL_URL: https://example.org/a\nCONTENT_CHARS: 4\nEXTRACTED_TEXT_BEGIN\nText\nEXTRACTED_TEXT_END"}]}
         for text, status in (
             ("**VERDICT: NEEDS_WORK**\n[Source](https://example.org/a)", "needs_work"),
             ("[Source](https://example.org/b)", "needs_work"),
+            ("[A](https://example.org/a) [B](https://example.org/b)", "needs_work"),
             ("[Source](https://example.org/a#start)", "pass"),
         ):
             ev = await orch._emit_critic_review("Give clickable citations", text, audit)
             self.assertEqual(ev.payload["status"], status)
         self.assertIn("FINAL_URL", orch.brain.last_messages[-1]["content"])
+        for bad in ("", "FINAL_URL: https://example.org/a\n", audit["tool_results"][0]["result"].replace("200", "404")):
+            ev = await orch._emit_critic_review("Give clickable citations", "[A](https://example.org/a)",
+                {"tool_results": [{"tool": "web_fetch", "ok": True, "result": bad}]})
+            self.assertEqual(ev.payload["status"], "needs_work")
+        ev = await orch._emit_critic_review("Exactly three facts with clickable citations",
+                                           "[A](https://example.org/a)", audit)
+        self.assertEqual(ev.payload["status"], "needs_work")
+
+    async def test_one_refuted_omission_cannot_clear_another_finding(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: NEEDS_WORK\nThe assistant missed listing "
+                                         "vision_tools_optional. The calculation is incorrect."))
+        orch = self.make_orchestrator(brain)
+        event = await orch._emit_critic_review("List and count", "vision_tools_optional. Total 7.")
+        self.assertEqual(event.payload["status"], "needs_work")
 
     async def test_prediction_requires_actual_python_stdout(self):
         orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))

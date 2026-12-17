@@ -49,7 +49,11 @@ def build_services(cfg_path: str | None):
     actions = ActionLog(cfg)
     memory = Memory(cfg)
     permissions = PermissionManager(cfg)
-    brain = LLMBrain(cfg)
+    if cfg.routing.enabled:
+        from .core.model_router import ModelRouter
+        brain = ModelRouter(cfg)
+    else:
+        brain = LLMBrain(cfg)
 
     # ULTIMATE: semantic long-term memory. Flag-gated and fully optional —
     # any failure (missing numpy, no embeddings endpoint) degrades to the
