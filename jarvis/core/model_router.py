@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 from ..config import Config, LocalProfile
@@ -9,6 +10,39 @@ from .brain import BrainReply, LLMBrain, _normalise_messages
 from .model_provider import LlamaCppProvider, ModelProvider, OllamaProvider, available_mib
 
 log = logging.getLogger(__name__)
+
+
+REVIEW_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "evidence": {"type": "string", "minLength": 1, "maxLength": 480},
+        "verdict": {"type": "string", "enum": ["NEEDS_WORK", "PASS"]},
+    },
+    "required": ["evidence", "verdict"],
+}
+
+
+async def structured_review(brain, messages):
+    prompt = [dict(m) for m in messages]
+    prompt[0]["content"] += (
+        " For this response use JSON instead of a verdict line. In evidence, briefly "
+        "state what you verified or which specific claim is unproven (max 480 characters). "
+        "Use verdict NEEDS_WORK for an unsupported claim or an unmet requirement, "
+        "PASS only when all requested checks are supported. No other output."
+    )
+    reply = await brain._chat_openai_compatible(prompt, [], response_schema=REVIEW_SCHEMA)
+    if reply.error or reply.tool_calls or reply.finish_reason != "stop":
+        return BrainReply("", error="Incomplete structured CRITIC review")
+    try:
+        obj = json.loads(reply.text)
+    except (ValueError, TypeError):
+        obj = None
+    if (not isinstance(obj, dict) or set(obj) != {"verdict", "evidence"}
+            or obj["verdict"] not in ("PASS", "NEEDS_WORK")
+            or not isinstance(obj["evidence"], str) or not obj["evidence"].strip()
+            or len(obj["evidence"]) > 480):
+        return BrainReply("", error="Invalid structured CRITIC review")
+    return BrainReply(f"VERDICT: {obj['verdict']}\n{obj['evidence']}", raw=reply.raw, finish_reason="stop")
 
 
 def plan_schema(roles):
@@ -110,6 +144,8 @@ class ModelRouter(LLMBrain):
                     reply = await brain.chat_stream(messages, schemas, on_delta)
                 elif role == "manager" and roles and self._current.gguf:
                     reply = await brain._chat_openai_compatible(messages, [], response_schema=plan_schema(roles))
+                elif role == "critic" and self._current.gguf and not schemas:
+                    reply = await structured_review(brain, messages)
                 else:
                     reply = await brain.chat(messages, schemas)
                 if reply.error:

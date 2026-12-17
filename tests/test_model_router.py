@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from jarvis.config import Config, LocalProfile, RoutingConfig
 from jarvis.core.brain import BrainReply, LLMBrain
 from jarvis.core.model_provider import LlamaCppProvider, OllamaProvider, ollama_models
-from jarvis.core.model_router import ModelRouter
+from jarvis.core.model_router import ModelRouter, structured_review
 
 
 class Provider:
@@ -141,6 +141,21 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
             items = schema["properties"]["tasks"]["items"]
             self.assertEqual(items["properties"]["agent"]["enum"], ["research", "code"])
             self.assertEqual(items["required"], ["agent", "task", "depends_on"])
+
+    async def test_critic_rejects_incomplete_or_invalid_json(self):
+        messages = [{"role": "system", "content": "Review"}]
+        valid = '{"verdict":"PASS","evidence":"stdout matches 42"}'
+        brain = Mock()
+        for text, finish in [(valid, "length"), ("PASS", "stop"), ("{}", "stop"),
+                             ('{"verdict":"PASS","evidence":"  "}', "stop"),
+                             ('{"verdict":"other","evidence":"42"}', "stop")]:
+            brain._chat_openai_compatible = AsyncMock(return_value=BrainReply(text, finish_reason=finish))
+            result = await structured_review(brain, messages)
+            self.assertTrue(result.error)
+            self.assertFalse(result.text)
+        brain._chat_openai_compatible = AsyncMock(return_value=BrainReply(valid, finish_reason="stop"))
+        self.assertEqual((await structured_review(brain, messages)).text, "VERDICT: PASS\nstdout matches 42")
+        self.assertEqual(messages[0]["content"], "Review")
 
     async def test_no_foreign_server_on_occupied_port(self):
         with socket.socket() as server, patch("jarvis.core.model_provider.ollama_models",

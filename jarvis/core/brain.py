@@ -157,7 +157,7 @@ class LLMBrain:
         if response_schema is not None:
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "manager_plan", "strict": True, "schema": response_schema},
+                "json_schema": {"name": "local_response", "strict": True, "schema": response_schema},
             }
         if getattr(self.mc, "disable_thinking", False):
             payload["reasoning_effort"] = "none"
