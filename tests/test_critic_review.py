@@ -25,6 +25,34 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_no_streamed_guess_if_new_snippet_was_not_run(self):
+        async def stream(messages, *, tool_schemas, on_delta):
+            self.assertEqual([m["role"] for m in messages], ["system", "user"])
+            on_delta("25")
+            return BrainReply("25")
+
+        brain = FakeBrain(BrainReply("VERDICT: PASS"))
+        brain.chat_stream = stream
+        orch = self.make_orchestrator(brain)
+        orch._history = [{"role": "assistant", "content": "Previous request was denied."}]
+        orch.agents = orch._active_agent = None
+        orch.cfg = SimpleNamespace(model=SimpleNamespace(model="qwen3.5:4b", native_tool_calls=True))
+        orch.memory = Mock()
+        orch._auto_remember = AsyncMock()
+        orch._maybe_compact_history = AsyncMock(return_value=False)
+        orch._maybe_plan = AsyncMock(return_value="")
+        orch._recall_for = AsyncMock(return_value=[])
+        orch._system_prompt = lambda: "System"
+        orch._tool_schemas = lambda: [{"name": "run_python"}]
+        request = "Вызови run_python. Только точный вывод.\n\x60\x60\x60python\nprint(30)\n\x60\x60\x60"
+        with patch("jarvis.core.orchestrator.core_reply", return_value=None):
+            events = [e async for e in orch.handle_user_message(request)]
+        self.assertFalse(any(e.kind is EventKind.STREAM_DELTA for e in events))
+        self.assertEqual(events[-3].payload["status"], "unclear")
+        self.assertIn("не состоялся", events[-2].text)
+        self.assertNotIn("25", events[-2].text)
+        self.assertEqual(orch._history[0]["content"], "Previous request was denied.")
+
     async def test_incomplete_reflection_cannot_trigger_a_second_action(self):
         orch = self.make_orchestrator(FakeBrain())
         orch._current_plan = "1. Fetch the requested source."

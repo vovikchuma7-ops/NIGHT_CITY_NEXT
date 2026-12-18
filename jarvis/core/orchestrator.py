@@ -2003,6 +2003,7 @@ class Orchestrator:
         reflections = 0
         tool_results: list[dict[str, Any]] = []
         tool_schemas = self._tool_schemas()
+        literal_stdout = stdout_only(user_text)
         explicitly_named = [
             schema for schema in tool_schemas
             if (
@@ -2023,7 +2024,7 @@ class Orchestrator:
             messages: list[dict] = [
                 {"role": "system", "content": self._system_prompt()}
             ]
-            if (hop == 1 and not attachments and stdout_only(user_text)
+            if (hop == 1 and not attachments and literal_stdout
                     and re.match(r"^\s*(?:вызови|call)\s+run_python\b", user_text, re.I)
                     and not re.search(r"\b(?:предыдущ\w*|ранее|previous\w*|earlier)\b", user_text, re.I)):
                 # A new self-contained snippet requires its own permission decision.
@@ -2038,6 +2039,9 @@ class Orchestrator:
             done_marker = object()
 
             def _on_delta(piece: str) -> None:
+                if literal_stdout:
+                    # A streamed guess would precede permission and stdout verification.
+                    return
                 try:
                     delta_queue.put_nowait(piece)
                 except Exception:  # noqa: BLE001
@@ -2123,7 +2127,7 @@ class Orchestrator:
 
             assistant_text = clean_assistant_text(reply.text)
             if (not getattr(reply, "error", None) and not reply.tool_calls
-                    and not tool_results and stdout_only(user_text)):
+                    and not tool_results and literal_stdout):
                 answer = "Запуск через run_python не состоялся. Подтверждённого вывода нет."
                 yield await self._emit_critic_review(user_text, answer, {"tool_results": []})
                 self._history.append({"role": "assistant", "content": answer})
@@ -2286,7 +2290,7 @@ class Orchestrator:
             # Do not paraphrase a verified literal result or retry a refused snippet.
             # Only runs after the normal tool invocation and its permission checks.
             if (len(tool_results) == 1 and tool_results[0]["tool"] == "run_python"
-                    and (stdout_only(user_text) or
+                    and (literal_stdout or
                          (tool_results[0].get("denied") and exact_python_output(user_text)))):
                 output = python_output(tool_results)
                 if tool_results[0].get("denied"):
