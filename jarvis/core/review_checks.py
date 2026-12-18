@@ -41,6 +41,39 @@ def cited_lines(answer: str) -> int:
     return len(claims)
 
 
+def example_settings(results: list[dict]) -> set[str]:
+    """Names shown only in a short example following a standalone example heading."""
+    examples, other = set(), set()
+    identifier = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
+    for record in results:
+        if record.get("tool") != "web_fetch" or record.get("ok") is not True:
+            continue
+        body = str(record.get("result", "")).partition("EXTRACTED_TEXT_BEGIN\n")[2]
+        body = body.partition("EXTRACTED_TEXT_END")[0]
+        sample_lines = 0
+        for line in body.splitlines():
+            if re.fullmatch(r"(?:[\w.-]+\s+){0,3}(?:example|пример):?", line.strip(), re.I):
+                sample_lines = 6
+            elif not line.strip():
+                sample_lines = 0
+            elif sample_lines:
+                examples.update(identifier.findall(line))
+                sample_lines -= 1
+            else:
+                other.update(identifier.findall(line))
+    return examples - other
+
+
+def example_requirement(answer: str, results: list[dict]) -> bool:
+    settings = example_settings(results)
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", answer):
+        if (settings.intersection(re.findall(r"\b\w+\b", sentence))
+                and re.search(r"\b(?:must|require[ds]?|mandatory|обязател\w*|требу\w*|необходимо)\b", sentence, re.I)
+                and not re.search(r"\b(?:example|пример\w*|например)\b", sentence, re.I)):
+            return True
+    return False
+
+
 def citations(answer: str, results: list[dict]) -> tuple[list[str], set[str]]:
     # Include non-web destinations so a valid source cannot mask a file link.
     links = _SOURCE_LINK.findall(_citation_prose(answer))

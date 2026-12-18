@@ -40,7 +40,7 @@ from .permissions import (
 from .responses import core_reply
 from .review_checks import (
     PYTHON_BLOCK, asks_previous_python_number, citations, cited_lines, exact_python_output, order_issue,
-    python_output, reviewed_answer, source_digest,
+    example_requirement, example_settings, python_output, reviewed_answer, source_digest,
     stdout_issue, stdout_only,
 )
 from .style import clean_assistant_text, is_malformed_reply
@@ -931,6 +931,13 @@ class Orchestrator:
             elif require_three and cited_lines(final_text) < 3:
                 status = "needs_work"
                 review = "VERDICT: NEEDS_WORK\nCite each of the three facts separately."
+            if example_requirement(final_text, (audit_context or {}).get("tool_results", [])):
+                instruction = ("Remove the environment variable and example-specific setup. "
+                               "State only requirements explicitly given outside examples.")
+                if status == "needs_work":
+                    review += "\n" + instruction
+                else:
+                    status, review = "needs_work", "VERDICT: NEEDS_WORK\n" + instruction
         if order:
             status = "needs_work"
             review = "VERDICT: NEEDS_WORK\n" + order[0]
@@ -1643,6 +1650,12 @@ class Orchestrator:
         audit = {"plan": plan, "tasks": records, "tool_results": tool_results}
         evidence = "\n\n".join(
             f"TASK {r['index']+1} [{r['agent']}] STATUS={r['status']}\n{r['result']}" for r in records)
+        sample_names = sorted(example_settings(tool_results))
+        source_note = (
+            "\nOnly shown in example code, not established as required settings: "
+            + ", ".join(sample_names)[:300] + ". Omit these implementation details from general requirements."
+            if sample_names else ""
+        )
         synthesis_messages = [
             {"role": "system", "content": self.cfg.A.persona.strip()
              + "\nYou are the final response composer. Use only supplied evidence. "
@@ -1657,7 +1670,7 @@ class Orchestrator:
                "Do not duplicate the facts in another review section."},
             {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000]
              + "\n\nSPECIALIST STATUSES AND EVIDENCE:\n" + evidence[:9000]
-             + "\n\nWrite the final answer."},
+             + source_note + "\n\nWrite the final answer."},
         ]
         try:
             final_reply = await self.brain.chat(synthesis_messages, tool_schemas=[])

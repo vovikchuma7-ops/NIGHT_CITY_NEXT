@@ -25,6 +25,21 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_example_variable_is_not_evidence_of_a_mandatory_setting(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        raw = ("WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\nFINAL_URL: https://example.org/key\n"
+               "EXTRACTED_TEXT_BEGIN\nCloud access needs a key.\nAPI example\nSet SAMPLE_KEY for curl.")
+        query = "Give clickable citations"
+        for claim, verdict in (
+            ("Cloud requests require SAMPLE_KEY.", "needs_work"),
+            ("Доступ требует переменной SAMPLE_KEY.", "needs_work"),
+            ("Cloud requests require a key. The example sets SAMPLE_KEY.", "pass"),
+            ("Cloud requests require a key.", "pass"),
+        ):
+            ev = await orch._emit_critic_review(query, claim + " [source](https://example.org/key)",
+                {"tool_results": [{"tool": "web_fetch", "ok": True, "result": raw}]})
+            self.assertEqual(ev.payload["status"], verdict)
+
     async def test_no_streamed_guess_if_new_snippet_was_not_run(self):
         async def stream(messages, *, tool_schemas, on_delta):
             self.assertEqual([m["role"] for m in messages], ["system", "user"])
