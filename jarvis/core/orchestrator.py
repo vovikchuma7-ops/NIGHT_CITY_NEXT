@@ -41,7 +41,7 @@ from .responses import core_reply
 from .review_checks import (
     PYTHON_BLOCK, asks_previous_python_number, citation_evidence, citations, cited_lines,
     exact_python_output, order_issue,
-    example_requirement, example_settings, python_output, reviewed_answer, source_digest,
+    example_requirement, example_settings, python_output, remove_duplicate_review, reviewed_answer, source_digest,
     stdout_issue, stdout_only,
 )
 from .style import clean_assistant_text, is_malformed_reply
@@ -1681,6 +1681,8 @@ class Orchestrator:
         try:
             final_reply = await self.brain.chat(synthesis_messages, tool_schemas=[])
             final_text = clean_assistant_text(final_reply.text or "").strip()
+            if source_facts:
+                final_text = remove_duplicate_review(final_text)
             if final_reply.tool_calls:
                 log.warning("final synthesis attempted tools; ignored")
         except Exception as exc:
@@ -1736,6 +1738,8 @@ class Orchestrator:
             try:
                 retry = await self.brain.chat(retry_messages, tool_schemas=[])
                 revised = clean_assistant_text(retry.text or "").strip()
+                if source_facts:
+                    revised = remove_duplicate_review(revised)
                 if revised and not retry.tool_calls:
                     final_text = revised
                     yield Event(EventKind.INFO, text="CRITIC requested one revision; evidence was not rerun.")

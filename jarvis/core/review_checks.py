@@ -3,6 +3,19 @@ import hashlib
 import re
 
 
+def remove_duplicate_review(answer: str) -> str:
+    """Drop a trailing reviewer heading only when its entire body is a repeated list."""
+    head, sep, body = answer.rpartition("\n### CRITIC\n")
+    if not sep or not head or not body.strip():
+        return answer
+    repeated = body.strip().splitlines()
+    if (len(repeated) >= 2 and all(re.match(r"^\d+[.)]\s+\S", line) for line in repeated)
+            and "\n" + body.strip() + "\n" in "\n" + head + "\n"
+            and not re.search(r"(?m)^\s*(?:\x60{3}|~~~)", answer)):
+        return head.rstrip()
+    return answer
+
+
 def reviewed_answer(answer: str, status: str) -> str:
     """Show the real reviewer status once, preserving prose and code examples."""
     lines = []

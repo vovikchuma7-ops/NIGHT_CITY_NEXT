@@ -6,7 +6,7 @@ from jarvis.agents.critic import CriticAgent
 from jarvis.core.brain import BrainReply, _http_failure
 from jarvis.core.events import Event, EventKind
 from jarvis.core.orchestrator import Orchestrator, _tool_evidence
-from jarvis.core.review_checks import citation_evidence, reviewed_answer, source_digest, stdout_only
+from jarvis.core.review_checks import citation_evidence, remove_duplicate_review, reviewed_answer, source_digest, stdout_only
 
 
 class FakeBrain:
@@ -25,6 +25,14 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_exact_repeated_review_list_is_removed(self):
+        facts = "1. First [source](https://example.org)\n2. Second [source](https://example.org)"
+        original = "### RESEARCH\n" + facts + "\n\n### CODE\n17"
+        repeated = original + "\n\n### CRITIC\n" + facts
+        self.assertEqual(remove_duplicate_review(repeated), original)
+        for text in (original, repeated + " — unsupported", "~~~\n" + repeated, repeated + "\n3. Third"):
+            self.assertEqual(remove_duplicate_review(text), text)
+
     def test_composer_uses_page_and_separate_numeric_evidence_by_task(self):
         record = dict(index=0, status="COMPLETED", agent="research", result="unverified summary")
         results = [
