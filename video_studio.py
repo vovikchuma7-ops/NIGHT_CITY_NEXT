@@ -80,8 +80,10 @@ def render(clips, target, progress, *, input_options=()):
         listing = folder / "segments.txt"
         listing.write_text("\n".join(segments)+"\n", encoding="ascii")
         result = folder / "result.mp4"
+        # The concat demuxer resolves segment names relative to the list URL.
+        # Keep parent directory characters such as '#' out of that URL.
         run("ffmpeg", "-nostdin", "-v", "error", "-f", "concat", "-safe", "1", "-i",
-            str(listing), "-c", "copy", "-movflags", "+faststart", str(result))
+            listing.name, "-c", "copy", "-movflags", "+faststart", result.name, cwd=folder)
         duration, streams = probe(result)
         if not {"audio", "video"} <= streams or abs(duration-expected) > 0.15+0.06*len(clips):
             raise ValueError("Проверка дорожек или длительности не прошла")

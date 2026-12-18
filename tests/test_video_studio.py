@@ -28,7 +28,9 @@ class VideoStudioTests(unittest.TestCase):
             clips = [dict(file=str(p), start=0.2, end=0.8) for p in (video, audio)]
             clips[0]["effect"] = "mono"
             clips[1]["effect"] = "fade"
-            output = root / "edit.mp4"
+            destination = root / "Проект #1"
+            destination.mkdir()
+            output = destination / "edit.mp4"
             render(clips, output, lambda _: None)
             duration, streams = probe(output)
             self.assertEqual(streams, {"audio", "video"})
