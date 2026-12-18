@@ -38,10 +38,27 @@ from .permissions import (
     PermissionRequest,
 )
 from .responses import core_reply
-from .review_checks import citations, order_issue, reviewed_answer, stdout_issue
+from .review_checks import (
+    citations, exact_python_output, order_issue, python_output, reviewed_answer, source_digest,
+    stdout_issue, stdout_only,
+)
 from .style import clean_assistant_text, is_malformed_reply
 
 MEDIA_PREFIX = "__JARVIS_MEDIA__"
+
+
+def _tool_evidence(event: Event) -> dict[str, Any]:
+    payload = event.payload
+    evidence = {
+        "tool": payload.get("tool"), "ok": payload.get("ok") is True,
+        "result": event.text[:2500], "duration_s": payload.get("duration_s"),
+    }
+    if evidence["tool"] == "run_python":
+        evidence["truncated"] = len(event.text) > len(evidence["result"])
+        evidence["code_sha256"] = payload.get("code_sha256")
+        if payload.get("denied"):
+            evidence["denied"] = True
+    return evidence
 
 
 def _first_search_result_url(result_text: str, *, require_ollama: bool = False) -> str | None:
@@ -1536,11 +1553,7 @@ class Orchestrator:
             terminal = None
             async for event in self._run_specialist_task(item["agent"], item["task"], user_text, prior):
                 if event.kind == EventKind.TOOL_RESULT:
-                    tool_results.append({
-                        "agent": item["agent"], "tool": event.payload.get("tool"),
-                        "ok": event.payload.get("ok") is True, "result": event.text[:2500],
-                        "duration_s": event.payload.get("duration_s"),
-                    })
+                    tool_results.append({"agent": item["agent"], **_tool_evidence(event)})
                 if event.payload.get("task_status"):
                     terminal = event.payload
                 yield event
@@ -2150,13 +2163,25 @@ class Orchestrator:
             for tc in reply.tool_calls:
                 async for ev in self._invoke_tool(tc):
                     if ev.kind is EventKind.TOOL_RESULT:
-                        tool_results.append({
-                            "tool": tc.name,
-                            "ok": ev.payload.get("ok") is True,
-                            "duration_s": ev.payload.get("duration_s"),
-                            "result": ev.text[:2500],
-                        })
+                        tool_results.append(_tool_evidence(ev))
                     yield ev
+
+            # Do not paraphrase a verified literal result or retry a refused snippet.
+            # Only runs after the normal tool invocation and its permission checks.
+            if (len(tool_results) == 1 and tool_results[0]["tool"] == "run_python"
+                    and (stdout_only(user_text) or
+                         (tool_results[0].get("denied") and exact_python_output(user_text)))):
+                output = python_output(tool_results)
+                if tool_results[0].get("denied"):
+                    output = "Запуск Python не разрешён. Проверенного вывода нет."
+                elif output is None or stdout_issue(user_text, output, tool_results):
+                    output = "Не удалось подтвердить точный вывод указанного кода Python."
+                yield await self._emit_critic_review(user_text, output, {"tool_results": tool_results})
+                self._history.append({"role": "assistant", "content": output})
+                self.memory.append_message("assistant", output)
+                yield Event(EventKind.ASSISTANT, text=output)
+                yield Event(EventKind.DONE)
+                return
 
         yield Event(
             EventKind.ERROR,
@@ -2367,13 +2392,14 @@ class Orchestrator:
                 text=denial,
                 payload={"tool": tool.name, "ok": False, "denied": True},
             )
-            self._history.append(
-                {
+            if tc.call_id:
+                self._history.append({"role": "tool", "tool_call_id": tc.call_id,
+                                      "name": tool.name, "content": denial})
+            else:
+                self._history.append({
                     "role": "user",
-                    "content": f"<tool_result name=\"{tool.name}\" ok=\"false\">"
-                               f"{denial}</tool_result>",
-                }
-            )
+                    "content": f'<tool_result name="{tool.name}" ok="false">{denial}</tool_result>',
+                })
             return
 
         yield Event(EventKind.TASK_START, text=f"{tool.name}: {preview}")
@@ -2390,6 +2416,7 @@ class Orchestrator:
         set_reporter(_progress_report)
 
         self.busy_tool = tool.name
+        digest = None
         tool_task: asyncio.Task | None = None
         get_task: asyncio.Task | None = None
         try:
@@ -2428,6 +2455,8 @@ class Orchestrator:
 
             # Run the tool as an async task so we can concurrently drain the
             # progress queue and emit TASK_PROGRESS events in real-time.
+            if tool.name == "run_python" and isinstance(args_after_pre.get("code"), str):
+                digest = source_digest(args_after_pre["code"])
             tool_task = asyncio.ensure_future(tool.invoke(args_after_pre))
             while not tool_task.done():
                 if get_task is None or get_task.done():
@@ -2452,7 +2481,10 @@ class Orchestrator:
 
             result = tool_task.result()  # re-raises if tool raised
             # POST hook can mutate result
+            original = result
             result = await self.hooks.run_post(tool.name, args_after_pre, True, result)
+            if digest and original != result:
+                digest = None
             ok = True
             err: str | None = None
         except asyncio.CancelledError:
@@ -2520,6 +2552,7 @@ class Orchestrator:
                 # previews alone are not evidence that an operation succeeded.
                 "result_text": display_text[:12000],
                 "result_chars": len(result_text),
+                **({"code_sha256": digest} if ok and digest else {}),
             },
         )
 

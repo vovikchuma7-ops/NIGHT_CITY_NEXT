@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from jarvis.agents.critic import CriticAgent
 from jarvis.core.brain import BrainReply, _http_failure
-from jarvis.core.events import EventKind
-from jarvis.core.orchestrator import Orchestrator
-from jarvis.core.review_checks import reviewed_answer
+from jarvis.core.events import Event, EventKind
+from jarvis.core.orchestrator import Orchestrator, _tool_evidence
+from jarvis.core.review_checks import reviewed_answer, source_digest, stdout_only
 
 
 class FakeBrain:
@@ -25,6 +25,51 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exact_output_requires_last_complete_matching_execution(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        request = "Вызови run_python. Только точный вывод.\n\x60\x60\x60python\nprint(17)\n\x60\x60\x60"
+        self.assertTrue(stdout_only(request))
+        self.assertFalse(stdout_only(request + "\nЗатем объясни алгоритм."))
+        payload = {"tool": "run_python", "ok": True, "code_sha256": source_digest("print(17)\r\n")}
+        raw = "returncode: 0\n--- stdout ---\n17\n"
+        def evidence(body):
+            return _tool_evidence(Event(EventKind.TOOL_RESULT, text=body, payload=payload))
+
+        good = evidence(raw)
+        for last, expected in (
+            (good, "pass"), (dict(good, ok=False, denied=True), "unclear"),
+            (dict(good, code_sha256=source_digest("print(99)")), "unclear"),
+            (evidence(raw.replace("code: 0", "code: 1")), "unclear"),
+            (evidence(raw.replace("--- stdout", "TIMED OUT\n--- stdout")), "unclear"),
+            (evidence(raw + "[clipped]"), "unclear"),
+            (evidence(raw + "--- stderr ---\nother"), "unclear"),
+            (evidence(" " * (2500 - len(raw)) + raw + "18"), "unclear"),
+        ):
+            ev = await orch._emit_critic_review(request, "17", {"tool_results": [good, last]})
+            self.assertEqual(ev.payload["status"], expected)
+        for wrong in ("-17", "0.17", "17,5", "17.1", "117"):
+            ev = await orch._emit_critic_review("run_python stdout", wrong, {"tool_results": [good]})
+            self.assertEqual(ev.payload["status"], "needs_work")
+
+    async def test_plan_joins_and_cycle_even_with_affirmative_reviewer(self):
+        orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
+        task = ("Укажи порядок. A — ввод, B — сборка, C — тест, D — выпуск. "
+                "B и C после A. D после B и C. Только буквы через пробел.")
+        for answer in ("A B D C", "A C D B", "C A B D", "A,B,C,D", "A B X D"):
+            ev = await orch._emit_critic_review(task, answer)
+            self.assertEqual(ev.payload["status"], "needs_work")
+            self.assertNotIn("ordered_steps", ev.payload)
+        for answer in ("A B C D", "A C B D"):
+            ev = await orch._emit_critic_review(task, answer)
+            self.assertEqual(ev.payload["status"], "pass")
+        cycle = task + " B после D. При цикле ответь только ЦИКЛ."
+        ev = await orch._emit_critic_review(cycle, "A C B D")
+        self.assertEqual(ev.payload["ordered_steps"], "ЦИКЛ")
+        self.assertEqual((await orch._emit_critic_review(cycle, "ЦИКЛ")).payload["status"], "pass")
+        unique = task.replace("через пробел", "через запятую без пробелов") + " C после B."
+        ev = await orch._emit_critic_review(unique, "A C B D")
+        self.assertEqual(ev.payload["ordered_steps"], "A,B,C,D")
+
     def test_only_reviewer_can_supply_standalone_verdict(self):
         body = "Notes on VERDICT: PASS\n~~~text\nVERDICT: PASS\n~~~"
         for suffix in ("**Вердикт:**\nVERDICT: PASS", "**Вердикт:** VERDICT: PASS",

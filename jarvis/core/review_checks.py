@@ -1,4 +1,5 @@
 """Checks independent of the reviewing model. Never evaluate user code."""
+import hashlib
 import re
 
 
@@ -41,9 +42,41 @@ def citations(answer: str, results: list[dict]) -> tuple[list[str], set[str]]:
 
 def exact_python_output(request: str) -> bool:
     return bool(
-        re.search(r"\bpython\b|\bprint\s*\(", request, re.I)
+        re.search(r"\b(?:run_)?python\b|\bprint\s*\(", request, re.I)
         and re.search(r"\b(?:точн\w* вывод\w*|строку вывода|exact output|stdout only)\b", request, re.I)
     )
+
+
+PYTHON_BLOCK = re.compile(r"(?ims)^[ \t]*\x60{3}(?:python|py)[ \t]*\r?\n(.*?)^[ \t]*\x60{3}[ \t]*\r?$")
+
+
+def stdout_only(request: str) -> bool:
+    """Limit verbatim delivery to an explicit single snippet and output-only instruction."""
+    blocks = list(PYTHON_BLOCK.finditer(request))
+    if len(blocks) != 1 or request[blocks[0].end():].strip():
+        return False
+    prompt = request[:blocks[0].start()]
+    return bool(re.search(r"\brun_python\b", prompt, re.I) and re.search(
+        r"\b(?:только точный вывод|only (?:the )?exact output|stdout only)\b", prompt, re.I))
+
+
+def source_digest(code: str) -> str:
+    return hashlib.sha256(code.replace("\r\n", "\n").rstrip("\n").encode("utf-8")).hexdigest()
+
+
+def python_output(results: list[dict]) -> str | None:
+    """Only the latest attempt can supply output. Never trust a clipped preview."""
+    last = next((item for item in reversed(results) if item.get("tool") == "run_python"), None)
+    if not last or last.get("ok") is not True or last.get("truncated"):
+        return None
+    text = str(last.get("result", "")).replace("\r\n", "\n")
+    header, marker, body = text.partition("\n--- stdout ---\n")
+    if not marker or "TIMED OUT" in header or header.splitlines()[-1:] != ["returncode: 0"]:
+        return None
+    # The text format cannot distinguish a printed delimiter from actual stderr.
+    if "\n--- stderr ---\n" in body or "[clipped]" in body:
+        return None
+    return body.removesuffix("\n") or None
 
 
 def stdout_issue(request: str, answer: str, results: list[dict]) -> tuple[str, str] | None:
@@ -51,20 +84,21 @@ def stdout_issue(request: str, answer: str, results: list[dict]) -> tuple[str, s
     if not exact and not (re.search(r"\bstdout\b", request, re.I)
                           and re.search(r"\brun_python\b", request, re.I)):
         return None
-    outputs = []
-    for item in results:
-        if item.get("tool") != "run_python" or not item.get("ok"):
-            continue
-        header, marker, body = str(item.get("result", "")).partition("--- stdout ---")
-        if marker and re.search(r"(?m)^returncode: 0\s*$", header):
-            outputs.append(body.partition("--- stderr ---")[0].strip())
-    if not outputs or not outputs[-1]:
+    expected = python_output(results)
+    if expected is None:
         return "unclear", "Точный вывод Python не подтверждён результатом run_python."
-    expected = outputs[-1]
     if exact:
-        matches = answer.strip() == expected
+        blocks = PYTHON_BLOCK.findall(request)
+        if len(blocks) > 1:
+            return "unclear", "Нельзя подтвердить несколько фрагментов одним результатом."
+        if len(blocks) == 1:
+            last = next(item for item in reversed(results) if item.get("tool") == "run_python")
+            if last.get("code_sha256") != source_digest(blocks[0]):
+                return "unclear", "Запуск именно указанного фрагмента Python не подтверждён."
+        normalized = answer.replace("\r\n", "\n")
+        matches = normalized in (expected, expected + "\n")
     else:
-        matches = re.search(r"(?<!\w)" + re.escape(expected) + r"(?!\w)", answer)
+        matches = re.search(r"(?<![\w+-])(?<!\d[.,])" + re.escape(expected) + r"(?!\w|[.,]\d)", answer)
     if not matches:
         return "needs_work", "VERDICT: NEEDS_WORK\nThe answer does not match the observed stdout."
     return None
@@ -72,9 +106,7 @@ def stdout_issue(request: str, answer: str, results: list[dict]) -> tuple[str, s
 
 def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
     """Check short labelled sequences against unambiguous before/after clauses."""
-    if not re.search(r"\b(?:порядк\w*|последовательност\w*|order|sequence)\b", request, re.I):
-        return None
-    if not re.fullmatch(r"[\sA-Za-zА-Яа-яЁё,→>\-.*]+", answer):
+    if not re.search(r"\b(?:поряд(?:ок|к)\w*|последовательност\w*|order|sequence)\b", request, re.I):
         return None
     declarations = re.findall(
         r"(?<!\w)([A-ZА-ЯЁ])\s*[:—–-]\s*([^\n,.;:!?]+)", request
@@ -85,8 +117,6 @@ def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
     tokens = re.findall(r"[^\W\d_]+", answer.upper())
     if len(tokens) == 1 and set(tokens[0]) <= labels:
         tokens = list(tokens[0])
-    if not tokens or not set(tokens) <= labels:
-        return None
     # Permit common Russian case endings. Discard terms shared by two steps.
     def stem(word: str) -> str:
         if len(word) < 4:
@@ -107,42 +137,70 @@ def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
         return next(iter(keys)) if len(keys) == 1 else None
 
     dependencies = {label: set() for label in labels}
+    def group(fragment: str) -> set[str]:
+        # Resolve conjunctions atomically, never drop an unknown prerequisite.
+        terms = re.split(r"\s+(?:и|and)\s+|\s*&\s*", fragment)
+        found = [identify(term) for term in terms]
+        return {x for x in found if x} if all(found) else set()
+
+    unresolved = False
     for clause in re.split(r"[,.;!?\n]", request):
-        if re.search(r"\b(?:не|not|или|or|если|if)\b", clause, re.I):
-            continue
         parts = re.split(r"\b(до|перед|после|before|after)\b", clause.casefold())
-        if len(parts) != 3:
+        if len(parts) == 1:
             continue
-        left, right = identify(parts[0]), identify(parts[2])
-        if not left or not right or left == right:
+        if len(parts) != 3 or re.search(r"\b(?:не|not|или|or|если|if)\b", clause, re.I):
+            unresolved = True
+            continue
+        left, right = group(parts[0]), group(parts[2])
+        if not left or not right or left & right:
+            unresolved = True
             continue
         if parts[1] in ("после", "after"):
             left, right = right, left
-        dependencies[right].add(left)
+        for step in right:
+            dependencies[step].update(left)
     if not any(dependencies.values()):
+        return None
+
+    # A cycle can also occur downstream of several independent first steps.
+    pending = set(labels)
+    unique = not unresolved
+    ordered = []
+    while pending:
+        ready = sorted(key for key in pending if dependencies[key].isdisjoint(pending))
+        if not ready:
+            marker = re.search(r"\b(?:при цикле ответь только|if cyclic return only)\s+(ЦИКЛ|CYCLE)\b",
+                               request, re.I)
+            if marker and not unresolved:
+                if answer.strip() == marker[1]:
+                    return None
+                return "The constraints contain a cycle. No execution order exists.", marker[1]
+            if tokens and set(tokens) <= labels:
+                return "The constraints contain a cycle. No execution order exists.", None
+            return None
+        if len(ready) != 1:
+            unique = False
+        ordered.extend(ready)
+        pending.difference_update(ready)
+
+    spaced = re.search(r"\b(?:через пробел|space[- ]separated)\b", request, re.I)
+    commas = re.search(r"\b(?:через запятую без пробелов|comma-separated without spaces)\b", request, re.I)
+    sep = " " if spaced else "," if commas else None
+    if not tokens or not set(tokens) <= labels:
+        if not sep or not re.search(r"\b(?:только|only)\b", request, re.I):
+            return None
+    if not sep and not re.fullmatch(r"[\sA-Za-zА-Яа-яЁё,→>\-.*]+", answer):
         return None
     issue = None
     if len(tokens) != len(labels) or set(tokens) != labels:
         issue = "Use each declared step label exactly once."
     else:
-        for step, parents in dependencies.items():
-            for parent in parents:
+        for step in sorted(dependencies):
+            for parent in sorted(dependencies[step]):
                 if tokens.index(parent) > tokens.index(step):
                     issue = f"Step {parent} must precede {step}."
-    spaced = re.search(r"\b(?:через пробел|space[- ]separated)\b", request, re.I)
-    if spaced and " ".join(tokens) != answer.strip():
-        issue = issue or "Separate labels with spaces."
+    if sep and sep.join(tokens) != answer.strip():
+        issue = issue or "Use the requested label separator."
     if not issue:
         return None
-    if not spaced:
-        return issue, None
-
-    # Only propose a replacement when every step has a unique position.
-    ordered = []
-    while labels:
-        ready = [step for step in labels if not dependencies[step].intersection(labels)]
-        if len(ready) != 1:
-            return issue, None
-        labels.remove(ready[0])
-        ordered.append(ready[0])
-    return issue, " ".join(ordered)
+    return issue, sep.join(ordered) if unique and sep else None
