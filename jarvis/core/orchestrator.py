@@ -2200,11 +2200,23 @@ class Orchestrator:
                 yield Event(EventKind.DONE)
                 return
 
-            for tc in reply.tool_calls:
-                async for ev in self._invoke_tool(tc):
-                    if ev.kind is EventKind.TOOL_RESULT:
-                        tool_results.append(_tool_evidence(ev))
-                    yield ev
+            try:
+                for index, tc in enumerate(reply.tool_calls):
+                    async for ev in self._invoke_tool(tc):
+                        if ev.kind is EventKind.TOOL_RESULT:
+                            tool_results.append(_tool_evidence(ev))
+                        yield ev
+            except asyncio.CancelledError:
+                # Complete the native protocol for this batch without running
+                # pending calls. Cancellation does not prove a side effect stopped.
+                for interrupted in reply.tool_calls[index:]:
+                    if interrupted.call_id:
+                        self._history.append({
+                            "role": "tool", "name": interrupted.name,
+                            "tool_call_id": interrupted.call_id,
+                            "content": "Turn cancelled. No verified result. Do not retry automatically.",
+                        })
+                raise
 
             # Do not paraphrase a verified literal result or retry a refused snippet.
             # Only runs after the normal tool invocation and its permission checks.
@@ -2415,10 +2427,8 @@ class Orchestrator:
                 confirm_req=req,
                 confirm_future=fut,
             )
-            try:
-                approved = await fut
-            except asyncio.CancelledError:
-                approved = False
+            # False denies one tool. Cancellation must abort the entire turn.
+            approved = await fut
             if not approved:
                 decision = Decision.DENY
             else:
@@ -2486,10 +2496,7 @@ class Orchestrator:
                         EventKind.CONFIRMATION, text=post_preview,
                         confirm_req=post_req, confirm_future=post_fut,
                     )
-                    try:
-                        post_approved = await post_fut
-                    except asyncio.CancelledError:
-                        post_approved = False
+                    post_approved = await post_fut
                     if not post_approved:
                         raise PermissionError("modified arguments were not approved")
 
