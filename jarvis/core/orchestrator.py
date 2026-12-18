@@ -39,7 +39,7 @@ from .permissions import (
 )
 from .responses import core_reply
 from .review_checks import (
-    PYTHON_BLOCK, asks_previous_python_number, citations, exact_python_output, order_issue,
+    PYTHON_BLOCK, asks_previous_python_number, citations, cited_lines, exact_python_output, order_issue,
     python_output, reviewed_answer, source_digest,
     stdout_issue, stdout_only,
 )
@@ -705,6 +705,7 @@ class Orchestrator:
                     "You are CRITIC. Verify the proposed answer against the user request and "
                     "the tool evidence. Compare numbers to stdout verbatim. Check citations "
                     "against fetched text and URLs. When the user requests clickable citations, "
+                    "reject instructions from an example presented as general requirements. "
                     "check the answer has a Markdown link next to each cited fact. "
                     f"Parsed Markdown citations: {len(links)}. Citations matching fetched pages: {matching}. "
                     "Any nonempty link label is valid. Check factual support separately. "
@@ -925,8 +926,9 @@ class Orchestrator:
                 )
             elif not all(link.split("#", 1)[0] in fetched for link in links):
                 status = "needs_work"
-                review = "VERDICT: NEEDS_WORK\nEach citation must point to a successfully fetched page."
-            elif require_three and len(links) < 3:
+                review = ("VERDICT: NEEDS_WORK\nEach citation must point to a successfully fetched page. "
+                          "Remove local file links. Report stdout as plain text without a link.")
+            elif require_three and cited_lines(final_text) < 3:
                 status = "needs_work"
                 review = "VERDICT: NEEDS_WORK\nCite each of the three facts separately."
         if order:
@@ -1650,6 +1652,8 @@ class Orchestrator:
                "each cited fact using the actual source URL from the evidence. "
                "Use one numbered line per fact, ending with [source](URL) on that same line. "
                "Repeat the source link for each supported fact, even for the same URL. "
+               "Do not turn an example into a requirement. Cite only fetched pages. "
+               "Report Python stdout as a plain number without any link or file path. "
                "Do not duplicate the facts in another review section."},
             {"role": "user", "content": "USER REQUEST:\n" + user_text[:6000]
              + "\n\nSPECIALIST STATUSES AND EVIDENCE:\n" + evidence[:9000]

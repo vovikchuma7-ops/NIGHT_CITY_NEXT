@@ -215,6 +215,8 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
             ("**VERDICT: NEEDS_WORK**\n[Source](https://example.org/a)", "needs_work"),
             ("[Source](https://example.org/b)", "needs_work"),
             ("[A](https://example.org/a) [B](https://example.org/b)", "needs_work"),
+            ("[A](https://example.org/a) [stdout](file:///C:/python.exe)", "needs_work"),
+            ("[A](https://example.org/a) [stdout](<file:///C:/python.exe>)", "needs_work"),
             ("[Source](https://example.org/a#start)", "pass"),
         ):
             ev = await orch._emit_critic_review("Give clickable citations", text, audit)
@@ -227,6 +229,11 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         ev = await orch._emit_critic_review("Exactly three facts with clickable citations",
                                            "[A](https://example.org/a)", audit)
         self.assertEqual(ev.payload["status"], "needs_work")
+        for claims, expected in ((["Text"] * 3, "needs_work"), (["A", "B", "C"], "pass")):
+            text = "\n".join(f"{n}. {claim} [source](https://example.org/a)"
+                             for n, claim in enumerate(claims, 1))
+            ev = await orch._emit_critic_review("Exactly three facts with clickable citations", text, audit)
+            self.assertEqual(ev.payload["status"], expected)
 
     async def test_one_refuted_omission_cannot_clear_another_finding(self):
         brain = FakeBrain(BrainReply(text="VERDICT: NEEDS_WORK\nThe assistant missed listing "

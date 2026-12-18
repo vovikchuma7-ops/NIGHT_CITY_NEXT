@@ -24,9 +24,26 @@ def reviewed_answer(answer: str, status: str) -> str:
     return f"VERDICT: {status.upper()}\n\n" + "\n".join(lines).strip()
 
 
+_SOURCE_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(\s*<?([^\s)>]+)>?\s*\)")
+
+
+def _citation_prose(answer: str) -> str:
+    return re.sub(r"~{3,}[\s\S]*?~{3,}|\x60{3,}[\s\S]*?\x60{3,}|\x60[^\x60\n]*\x60", "", answer)
+
+
+def cited_lines(answer: str) -> int:
+    claims = set()
+    for line in _citation_prose(answer).splitlines():
+        if _SOURCE_LINK.search(line):
+            claim = re.sub(r"^\W*\d*[.)]?\s*", "", _SOURCE_LINK.sub("", line)).strip()
+            if re.search(r"\w", claim):
+                claims.add(claim.casefold())
+    return len(claims)
+
+
 def citations(answer: str, results: list[dict]) -> tuple[list[str], set[str]]:
-    prose = re.sub(r"~{3,}[\s\S]*?~{3,}|\x60{3,}[\s\S]*?\x60{3,}|\x60[^\x60\n]*\x60", "", answer)
-    links = re.findall(r"(?<!!)\[[^\]\n]+\]\((https?://[^\s)]+)\)", prose)
+    # Include non-web destinations so a valid source cannot mask a file link.
+    links = _SOURCE_LINK.findall(_citation_prose(answer))
     urls = set()
     for item in results:
         if item.get("tool") == "web_fetch" and item.get("ok") is True:
