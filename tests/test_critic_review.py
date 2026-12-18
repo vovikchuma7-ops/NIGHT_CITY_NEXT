@@ -6,7 +6,7 @@ from jarvis.agents.critic import CriticAgent
 from jarvis.core.brain import BrainReply, _http_failure
 from jarvis.core.events import Event, EventKind
 from jarvis.core.orchestrator import Orchestrator, _tool_evidence
-from jarvis.core.review_checks import reviewed_answer, source_digest, stdout_only
+from jarvis.core.review_checks import citation_evidence, reviewed_answer, source_digest, stdout_only
 
 
 class FakeBrain:
@@ -25,6 +25,22 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_composer_uses_page_and_separate_numeric_evidence_by_task(self):
+        record = dict(index=0, status="COMPLETED", agent="research", result="unverified summary")
+        results = [
+            dict(task_index=0, tool="web_fetch", ok=True, result="EXTRACTED_TEXT_BEGIN\noriginal text"),
+            dict(task_index=1, tool="run_python", ok=True, result="$ path\nreturncode: 0\n--- stdout ---\n38\n"),
+            dict(task_index=2, tool="web_fetch", ok=True, result="EXTRACTED_TEXT_BEGIN\nunrelated"),
+        ]
+        facts = citation_evidence(record, results)
+        self.assertIn("original text", facts)
+        self.assertNotIn("summary", facts)
+        self.assertNotIn("unrelated", facts)
+        numeric = citation_evidence(dict(record, index=1, agent="code"), results)
+        self.assertIn("38", numeric)
+        self.assertNotIn("path", numeric)
+        self.assertEqual(citation_evidence(dict(record, status="FAILED"), results), record["result"])
+
     async def test_example_variable_is_not_evidence_of_a_mandatory_setting(self):
         orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
         raw = ("WEB_FETCH_EVIDENCE\nHTTP_STATUS: 200\nFINAL_URL: https://example.org/key\n"

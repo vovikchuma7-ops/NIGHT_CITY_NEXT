@@ -139,6 +139,22 @@ def python_output(results: list[dict]) -> str | None:
     return body.removesuffix("\n") or None
 
 
+def citation_evidence(record: dict, results: list[dict]) -> str:
+    """Keep page text and numeric stdout separate from generated summaries."""
+    events = [r for r in results if r.get("task_index") == record["index"]]
+    if not events or record["status"] != "COMPLETED" or not all(e.get("ok") for e in events):
+        return record["result"]
+    if record["agent"] == "research" and all(e["tool"] in ("web_search", "web_fetch") for e in events):
+        pages = [e["result"] for e in events if e["tool"] == "web_fetch"]
+        if pages and all("EXTRACTED_TEXT_BEGIN\n" in page for page in pages):
+            return "Use only the fetched page text for cited facts:\n" + "\n".join(pages)
+    if record["agent"] == "code" and len(events) == 1:
+        number = python_output(events)
+        if number and re.fullmatch(r"-?\d+", number):
+            return "Independent local run_python stdout (no URL): " + number
+    return record["result"]
+
+
 def stdout_issue(request: str, answer: str, results: list[dict]) -> tuple[str, str] | None:
     exact = exact_python_output(request)
     if not exact and not (re.search(r"\bstdout\b", request, re.I)
