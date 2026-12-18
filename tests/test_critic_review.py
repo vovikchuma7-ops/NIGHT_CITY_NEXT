@@ -30,6 +30,8 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         original = "### RESEARCH\n" + facts + "\n\n### CODE\n17"
         repeated = original + "\n\n### CRITIC\n" + facts
         self.assertEqual(remove_duplicate_review(repeated), original)
+        with_verdict = original + "\n\n### CRITIC\nVERDICT: PASS\n" + facts
+        self.assertEqual(reviewed_answer(with_verdict, "needs_work"), "VERDICT: NEEDS_WORK\n\n" + original)
         for text in (original, repeated + " — unsupported", "~~~\n" + repeated, repeated + "\n3. Third"):
             self.assertEqual(remove_duplicate_review(text), text)
 

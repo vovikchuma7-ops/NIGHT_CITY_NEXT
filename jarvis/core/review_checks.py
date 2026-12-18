@@ -34,7 +34,9 @@ def reviewed_answer(answer: str, status: str) -> str:
         ):
             continue
         lines.append(line)
-    return f"VERDICT: {status.upper()}\n\n" + "\n".join(lines).strip()
+    # A model verdict can sit between the heading and an otherwise identical
+    # copied list. Compare again after stripping the model's verdict lines.
+    return f"VERDICT: {status.upper()}\n\n" + remove_duplicate_review("\n".join(lines).strip())
 
 
 _SOURCE_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(\s*<?([^\s)>]+)>?\s*\)")
