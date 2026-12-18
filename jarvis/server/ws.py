@@ -349,6 +349,7 @@ async def _emit_event(send, ev: Event, pending: dict[str, asyncio.Future]) -> No
             "ok": bool(ev.payload.get("ok")),
             "duration_s": ev.payload.get("duration_s"),
             "text": ev.text,
+            **{key: ev.payload[key] for key in ("denied", "code_sha256") if key in ev.payload},
         })
     elif ev.kind is EventKind.TASK_START:
         await send({"type": "task_start", "text": ev.text})
