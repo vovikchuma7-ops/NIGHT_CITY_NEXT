@@ -1,20 +1,10 @@
-"""Centralized VRAM manager — prevents OOM no matter what.
+"""Process-local GPU coordination for participating callers.
 
-This module is the single authority over GPU memory in the JARVIS process.
-Every GPU-heavy subsystem (Whisper STT, FLUX image gen, SF3D, etc.) must
-acquire/release through this manager.
+The sync and async contexts share one lock. They do not control external
+model servers or detect work still running after a caller leaves a context.
 
-Strategy:
-  1. VRAM budget: hard-cap torch CUDA allocation to 90% of physical VRAM
-     so Windows / display driver always has headroom.
-  2. Exclusive GPU lock: only ONE heavy model runs on the GPU at a time.
-     Others wait or fall back to CPU.
-  3. Before-acquire eviction: when FLUX needs the GPU, Whisper is moved
-     to CPU (or fully unloaded). When FLUX finishes, Whisper can reload.
-  4. Post-use cleanup: FLUX pipeline is fully unloaded after each gen
-     batch idle timeout (default: 60 s), freeing ~8 GB.
-  5. OOM recovery: every torch call is wrapped; on OOM we nuke caches,
-     GC, and retry once on CPU if possible.
+The allocator cap applies to PyTorch only. Eviction, idle cleanup and OOM
+recovery depend on the callbacks and wrappers used by each subsystem.
 """
 from __future__ import annotations
 
@@ -94,7 +84,7 @@ def register_eviction(
 
 
 # ── Exclusive GPU lock ───────────────────────────────────────────────────────
-# asyncio.Lock for the async world, threading.Lock for sync/executor threads.
+# The asyncio lock orders coroutines. The thread lock excludes both APIs.
 
 _gpu_async_lock: asyncio.Lock | None = None
 _gpu_thread_lock = threading.Lock()
@@ -143,16 +133,15 @@ def gpu_exclusive(resource: GPUResource):
             # ... run FLUX pipeline ...
     """
     global _current_owner
-    _gpu_thread_lock.acquire()
-    try:
+    with _gpu_thread_lock:
         _evict_others(resource)
         _current_owner = resource
-        yield
-    finally:
-        _current_owner = None
-        flush_gpu()
-        _restore_others(resource)
-        _gpu_thread_lock.release()
+        try:
+            yield
+        finally:
+            _current_owner = None
+            flush_gpu()
+            _restore_others(resource)
 
 
 async def gpu_exclusive_async(resource: GPUResource):
@@ -160,7 +149,7 @@ async def gpu_exclusive_async(resource: GPUResource):
     asyncio-friendly way so the event loop isn't blocked.
 
     Usage:
-        async with gpu_exclusive_async(GPUResource.FLUX):
+        async with await gpu_exclusive_async(GPUResource.FLUX):
             img = await loop.run_in_executor(None, _generate, ...)
     """
     lock = _get_async_lock()
@@ -168,7 +157,19 @@ async def gpu_exclusive_async(resource: GPUResource):
     class _AsyncCtx:
         async def __aenter__(self_):
             await lock.acquire()
-            _evict_others(resource)
+            # A cancelled executor waiter could acquire the lock later and
+            # never release it. Only try non-blocking acquisition here.
+            try:
+                while not _gpu_thread_lock.acquire(blocking=False):
+                    await asyncio.sleep(0.025)
+                try:
+                    _evict_others(resource)
+                except BaseException:
+                    _gpu_thread_lock.release()
+                    raise
+            except BaseException:
+                lock.release()
+                raise
             global _current_owner
             _current_owner = resource
             return self_
@@ -176,11 +177,24 @@ async def gpu_exclusive_async(resource: GPUResource):
         async def __aexit__(self_, *exc):
             global _current_owner
             _current_owner = None
-            flush_gpu()
-            # Restore in executor to avoid blocking the event loop
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, _restore_others, resource)
-            lock.release()
+            try:
+                flush_gpu()
+                loop = asyncio.get_running_loop()
+                restore = loop.run_in_executor(None, _restore_others, resource)
+                # Cancellation cannot stop a running thread. Keep both
+                # locks until restoration really ends, then propagate it.
+                cancelled = False
+                while not restore.done():
+                    try:
+                        await asyncio.shield(restore)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                restore.result()
+                if cancelled:
+                    raise asyncio.CancelledError
+            finally:
+                _gpu_thread_lock.release()
+                lock.release()
 
     return _AsyncCtx()
 
