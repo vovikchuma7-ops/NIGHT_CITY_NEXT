@@ -104,7 +104,7 @@ def stdout_issue(request: str, answer: str, results: list[dict]) -> tuple[str, s
     return None
 
 
-def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
+def order_issue(request: str, answer: str, *, evidence: dict | None = None) -> tuple[str, str | None] | None:
     """Check short labelled sequences against unambiguous before/after clauses."""
     if not re.search(r"\b(?:поряд(?:ок|к)\w*|последовательност\w*|order|sequence)\b", request, re.I):
         return None
@@ -161,6 +161,8 @@ def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
             dependencies[step].update(left)
     if not any(dependencies.values()):
         return None
+    if evidence is not None and not unresolved:
+        evidence["prerequisites"] = {key: sorted(dependencies[key]) for key in sorted(labels)}
 
     # A cycle can also occur downstream of several independent first steps.
     pending = set(labels)
@@ -169,6 +171,9 @@ def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
     while pending:
         ready = sorted(key for key in pending if dependencies[key].isdisjoint(pending))
         if not ready:
+            if evidence is not None and not unresolved:
+                evidence["blocked_steps"] = sorted(pending)
+                evidence["cycle_detected"] = True
             marker = re.search(r"\b(?:при цикле ответь только|if cyclic return only)\s+(ЦИКЛ|CYCLE)\b",
                                request, re.I)
             if marker and not unresolved:
@@ -183,6 +188,8 @@ def order_issue(request: str, answer: str) -> tuple[str, str | None] | None:
         ordered.extend(ready)
         pending.difference_update(ready)
 
+    if evidence is not None and not unresolved:
+        evidence["cycle_detected"] = False
     spaced = re.search(r"\b(?:через пробел|space[- ]separated)\b", request, re.I)
     commas = re.search(r"\b(?:через запятую без пробелов|comma-separated without spaces)\b", request, re.I)
     sep = " " if spaced else "," if commas else None

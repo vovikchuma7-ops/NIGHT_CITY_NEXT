@@ -121,6 +121,22 @@ class AgentRuntimeRegressionTests(unittest.TestCase):
 
 
 class ToolArgumentRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_denial_closes_the_correct_call_without_invoking_handler(self):
+        calls = []
+        tool = Tool(name="sample", description="sample tool", permission=Permission.CAUTION,
+                    parameters={"type": "object", "properties": {}}, handler=lambda: calls.append(1))
+        orch = Orchestrator.__new__(Orchestrator)
+        orch._active_agent = None
+        orch._history = []
+        orch.registry = SimpleNamespace(get=lambda name: tool)
+        orch.permissions = SimpleNamespace(evaluate=lambda request: Decision.DENY)
+        orch.actions = SimpleNamespace(record=lambda *args, **kwargs: None)
+        events = [e async for e in orch._invoke_tool(ToolCall("sample", {}, "", call_id="call_42"))]
+        self.assertTrue(events[-1].payload["denied"])
+        self.assertEqual(calls, [])
+        self.assertEqual(orch._history, [{"role": "tool", "tool_call_id": "call_42",
+                                         "name": "sample", "content": events[-1].text}])
+
     async def test_pre_hook_arguments_are_revalidated_before_execution(self):
         called = []
 
