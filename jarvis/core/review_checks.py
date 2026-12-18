@@ -60,6 +60,16 @@ def stdout_only(request: str) -> bool:
         r"\b(?:только точный вывод|only (?:the )?exact output|stdout only)\b", prompt, re.I))
 
 
+def asks_previous_python_number(request: str) -> bool:
+    """Read-only history query, never a request to execute code."""
+    return bool(re.fullmatch(
+        r"(?:не вызывай инструменты[.!]\s*)?(?:какое число|что) (?:вывел|вернул) "
+        r"последний (?:успешно выполненный )?(?:код python|python-скрипт|run_python)"
+        r"(?: в этом (?:диалоге|чате))?\s*\?(?:\s*(?:ответь )?только (?:целым )?числом[.!]?)?",
+        request.strip(), re.I,
+    ))
+
+
 def source_digest(code: str) -> str:
     return hashlib.sha256(code.replace("\r\n", "\n").rstrip("\n").encode("utf-8")).hexdigest()
 

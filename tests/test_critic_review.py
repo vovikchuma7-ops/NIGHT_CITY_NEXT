@@ -25,6 +25,57 @@ class FakeBrain:
 
 
 class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_reflection_cannot_trigger_a_second_action(self):
+        orch = self.make_orchestrator(FakeBrain())
+        orch._current_plan = "1. Fetch the requested source."
+        for reply in (BrainReply("Use web_fetch", finish_reason="length"),
+                      BrainReply("x" * 301), BrainReply("Use web_fetch\nThen continue"), BrainReply("DONE")):
+            orch.brain.reply = reply
+            self.assertIsNone(await orch._reflect("Find a source", "Here", []))
+        orch.brain.reply = BrainReply("Use web_fetch to read the source.")
+        self.assertEqual(await orch._reflect("Find a source", "Here", []), orch.brain.reply.text)
+
+    async def test_planner_does_not_inject_an_unfinished_or_oversized_draft(self):
+        orch = self.make_orchestrator(FakeBrain())
+        orch.cfg = SimpleNamespace(ultimate=SimpleNamespace(
+            enabled=True, autonomous_planning=True, plan_min_chars=20))
+        valid = "1. Find the document\n2. Verify the cited page"
+        for reply in (
+            BrainReply("Thinking process:\n" + valid), BrainReply("1. " + "x" * 2000),
+            BrainReply(valid, finish_reason="length"), BrainReply("1. <think>unfinished"),
+            BrainReply("\n".join(f"{n}. Step" for n in range(1, 8))),
+        ):
+            orch._chat_for = AsyncMock(return_value=reply)
+            self.assertEqual(await orch._maybe_plan("Find and verify the documentation"), "")
+        orch._chat_for = AsyncMock(return_value=BrainReply(valid))
+        self.assertEqual(await orch._maybe_plan("Find and verify the documentation"), valid)
+
+    async def test_prior_stdout_is_scoped_to_live_history_and_cannot_prove_a_new_run(self):
+        brain = FakeBrain(BrainReply(text="VERDICT: PASS"))
+        orch = self.make_orchestrator(brain)
+        orch.memory = Mock()
+        orch._auto_remember = AsyncMock()
+        orch._active_agent = None
+        orch.cfg = SimpleNamespace(model=SimpleNamespace(model="qwen3:4b"))
+        request = "Не вызывай инструменты. Какое число вывел последний успешно выполненный код Python в этом диалоге? Ответь только целым числом."
+        record = {"tool": "run_python", "ok": True, "result": "returncode: 0\n--- stdout ---\n42\r\n"}
+        message = {"role": "tool", "name": "run_python", "content": record["result"]}
+        orch._history = [message]
+        orch._previous_python = (message, record)
+        events = [e async for e in orch.handle_user_message(request)]
+        self.assertEqual(events[-2].text, "42")
+        self.assertEqual(events[-3].payload["status"], "pass")
+        self.assertIn("PRIOR TOOL RECORD", brain.last_messages[-1]["content"])
+        audit = {"previous_python": record}
+        ev = await orch._emit_critic_review(request, "25", audit)
+        self.assertEqual(ev.payload["status"], "needs_work")
+        ev = await orch._emit_critic_review("Python: точный вывод print(42)", "42", audit)
+        self.assertEqual(ev.payload["status"], "unclear")
+        orch.reset()
+        events = [e async for e in orch.handle_user_message(request)]
+        self.assertNotIn("42", events[-2].text)
+        self.assertEqual(events[-3].payload["status"], "unclear")
+
     async def test_exact_output_requires_last_complete_matching_execution(self):
         orch = self.make_orchestrator(FakeBrain(BrainReply(text="VERDICT: PASS")))
         request = "Вызови run_python. Только точный вывод.\n\x60\x60\x60python\nprint(17)\n\x60\x60\x60"
