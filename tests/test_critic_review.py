@@ -82,12 +82,15 @@ class CriticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("cycle_detected", prompt)
         request = "run_python stdout only\n\x60\x60\x60python\nprint(17)\n\x60\x60\x60"
         result = {"tool": "run_python", "ok": True, "code_sha256": source_digest("print(17)"),
-                  "result": "returncode: 0\n--- stdout ---\n17\n"}
+                  "result": "returncode: 0\n--- stdout ---\n17\r\n"}
         ev = await orch._emit_critic_review(request, "17", {"tool_results": [result]})
         self.assertEqual(ev.payload["status"], "needs_work")
         prompt = brain.last_messages[-1]["content"]
         self.assertEqual(prompt.count(result["code_sha256"]), 2)
         self.assertIn("--- stdout ---", prompt)
+        self.assertNotIn("\\r", prompt)
+        self.assertNotIn("\r", prompt)
+        self.assertTrue(result["result"].endswith("17\r\n"))
         self.assertNotIn("print(17)", prompt)
 
     def test_only_reviewer_can_supply_standalone_verdict(self):
